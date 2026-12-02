@@ -255,7 +255,8 @@ struct JarGraphic: View {
             // 罐身
             ZStack(alignment: .bottom) {
                 JarBodyShape().fill(Manga.paper.opacity(0.6))
-                ZStack(alignment: .top) {
+                // 空罐子整個不畫：表面那顆橢圓有固定高度，水位 0 時會留在罐底像還剩一點
+                if liquid > 0 { ZStack(alignment: .top) {
                     Rectangle().fill(kind.fill)
                     ScreenTone()
                         .frame(width: bw * 0.42)
@@ -269,6 +270,7 @@ struct JarGraphic: View {
                         .opacity(liquid > 14 ? 1 : 0)
                 }
                 .frame(height: liquid)
+                .transition(.opacity) }
             }
             .frame(width: bw, height: bh)
             .clipShape(JarBodyShape())
