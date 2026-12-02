@@ -58,6 +58,28 @@ enum JarFormat {
     }
 }
 
+/// 固定支出一列的罐子色：左邊一條罐子色、整列淡淡的同色底（劃掉的更淡）
+struct JarRowTint: ViewModifier {
+    let kind: JarKind
+    var faded = false
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, 6)
+            .background(alignment: .leading) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 5).fill(kind.fill.opacity(faded ? 0.08 : 0.2))
+                    UnevenRoundedRectangle(topLeadingRadius: 5, bottomLeadingRadius: 5)
+                        .fill(kind.fill.opacity(faded ? 0.45 : 1))
+                        .frame(width: 4)
+                }
+            }
+    }
+}
+
+extension View {
+    func jarRowTint(_ kind: JarKind, faded: Bool = false) -> some View { modifier(JarRowTint(kind: kind, faded: faded)) }
+}
+
 /// 罐子下方的幾行說明：必要＝撐幾個月、投資＝本月已投／待投入、儲蓄＝預備金、玩樂＝存給哪個願望；
 /// 有階段目標的加上「第幾階、還差多少」與 StageBar。
 struct JarDetailLines: View {

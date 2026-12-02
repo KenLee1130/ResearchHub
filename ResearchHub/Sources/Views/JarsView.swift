@@ -304,7 +304,7 @@ struct JarsView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ScrollView {
-                        VStack(spacing: 2) {
+                        VStack(spacing: 4) {
                             // 這個月還沒繳的排前面，繳了的（劃掉）沉到下面
                             ForEach(book.fixed.sorted { ($0.isPaidThisMonth(now) == true ? 1 : 0) < ($1.isPaidThisMonth(now) == true ? 1 : 0) }) { f in
                                 fixedRow(f, now: now)
@@ -329,7 +329,7 @@ struct JarsView: View {
                 } label: {
                     Image(systemName: paid ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 15))
-                        .foregroundStyle(paid ? AnyShapeStyle(JarKind.need.deep) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(paid ? AnyShapeStyle(f.jar.deep) : AnyShapeStyle(f.jar.deep.opacity(0.7)))
                 }
                 .buttonStyle(.plain)
                 .help(paid ? "取消打勾：這個月其實還沒繳（先不從罐子扣）"
@@ -368,6 +368,7 @@ struct JarsView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
+        .jarRowTint(f.jar, faded: struck || !active)
         .modifier(HoverRow())
         .animation(.easeOut(duration: 0.2), value: struck)
     }

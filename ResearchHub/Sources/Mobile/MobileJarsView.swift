@@ -283,7 +283,7 @@ struct MobileJarsView: View {
                 } label: {
                     Image(systemName: paid ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
-                        .foregroundStyle(paid ? AnyShapeStyle(JarKind.need.deep) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(paid ? AnyShapeStyle(f.jar.deep) : AnyShapeStyle(f.jar.deep.opacity(0.7)))
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
@@ -321,6 +321,9 @@ struct MobileJarsView: View {
             }
             .buttonStyle(.plain)
         }
+        .padding(.trailing, 6)
+        .padding(.vertical, 2)
+        .jarRowTint(f.jar, faded: struck || !active)
         .animation(.easeOut(duration: 0.2), value: struck)
     }
 
