@@ -17,6 +17,8 @@ final class AppContainer {
     let paperFulltext: PaperFulltextIndex
     /// 閱讀關卡（iPhone 用；Mac 端寫 focus state 給它讀）
     let readingGate: ReadingGateStore
+    /// 記帳的四個罐子（.hub/jars.json）
+    let jars: JarStore
     /// [[筆記]] 互相引用的索引
     let noteLinks = NoteLinkIndex()
     /// 常駐的 block 編輯器（WKWebView 只建一次）
@@ -44,6 +46,7 @@ final class AppContainer {
 
     private init() {
         readingGate = ReadingGateStore(librarySync: librarySync)
+        jars = JarStore(librarySync: librarySync)
         let zotero = zotero
         paperFulltext = PaperFulltextIndex(
             resolve: { item in

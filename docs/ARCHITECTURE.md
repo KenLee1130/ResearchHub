@@ -332,6 +332,51 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   無限模式總結與一般完成小卡顯示那段的歌並寫回紀錄。Mac `DayTimelineView` 在軸左側畫紅線（任一台裝置）。
 - ④ Claude 可用 `tracks`／`awaySpans` 做分析（例：非工作時間佔比、哪種音樂時段完成度高）。
 
+### 5.7 記帳：四個罐子（先存後花，2026-12-02）
+
+痛點：5.1 只記支出、按月彙總，看不出「這筆收入該怎麼分」「還能花多少」；收入不固定，月預算不適用。
+使用者的模型：每筆收入照 50/20/15/15 分進「必要（固定支出＋生活費）／投資／儲蓄／玩樂」四個罐子，
+投資與儲蓄一入帳就算搬走（先存後花），固定支出寫一次自動扣，玩樂罐累積的錢依序存願望。
+
+- ① `.hub/jars.json`（契約見 `.hub/README.md`、`CLAUDE.md`）。純新增檔案，契約版本不升。
+  收入存入帳當下的 `split`（之後改比例不改歷史）；「不分配」的入帳（報帳、還錢）＝ split 只有一個罐子。
+  支出不另記：沿用日記 `@spend`，`categoryJars` 決定從哪罐扣（預設 娛樂 → 玩樂，其他 → 必要），
+  `startedAt` 以前的 @spend 不算（舊帳不會把罐子扣成負的）。
+- ② `JarBook`（HubCore）：`JarRatios.split`（四捨五入到整數、零頭給必要罐）、`JarFixed.charges`
+  （每 n 個月、31 號在小月扣月底、`end` 含當天）、`balances(asOf:spends:)`（期初＋收入−固定−@spend−已買願望±挪用）、
+  `monthsCovered`（必要罐撐幾個月固定支出）、`goalProgress`（依序填）、`target`（水位的「滿」：必要 3 個月固定支出、
+  儲蓄 6 個月、玩樂＝第一個願望、投資＝下一個里程碑；`targets` 可覆寫）。解碼容錯：中文罐名、`yyyy-MM-dd`、
+  陣列裡壞掉的一筆跳過。`JarStore`（HubStore）讀寫檔，規矩同 `GeneralTodoStore`（沒下載完不寫、改前先重讀）。
+  測試在 `ResearchHubTests/JarBookTests.swift`。
+- ③ 記帳分頁上方切「罐子｜支出明細」（`LedgerView`，記在 `ledger.page`）。`JarsView`（Mac）：
+  漫畫分格版面（墨線框、對齊的格子、低彩度配色、網點陰影），上格記收入（照比例或只放進一罐、比例可調），
+  中間四個罐子（`JarArt.swift` 的 `JarGraphic`：SwiftUI 畫的玻璃罐、水位動畫、存入時金幣依序掉進去、
+  「チャリン」效果字），下面願望（排序、買了、編輯）、固定支出（表單編輯，到期日可省略）、收入紀錄（右鍵刪除）。
+  必要罐變負時給「從玩樂罐補」按鈕（寫一筆 `moves`，願望進度跟著倒退）。罐子名稱的字是 RocknRoll One
+  （`Resources/Fonts/RocknRollOne-Regular.ttf`，SIL OFL，授權檔同資料夾；`Manga.title` 執行時註冊，找不到時退回系統圓體粗字）。
+- 補（2026-12-02）：
+  - 點罐子記帳：必要／玩樂罐開「花一筆」（金額、說明、類別；先列從這罐扣的類別），寫一行
+    `LedgerParser.line` 到當天日記最後（`FileSystemStore.appendJournalLine`，不加 `- [ ]`）——
+    支出的唯一來源仍是日記。投資／儲蓄罐開「拿錢出來」，寫一筆 `moves` 挪到別的罐子。
+  - 固定支出的「這個月繳了沒」：預設扣款日一到就算繳了；勾選框兩個方向都能改（`setPaidThisMonth`）——
+    扣款日前打勾＝先繳（`paidEarly`，那期提前扣、`nextCharge` 跳到下一期），扣款日後取消＝其實還沒繳
+    （`notPaid`，那期先不扣、列上紅字「已過扣款日，還沒繳」）。都記 `yyyy-MM`。繳了的那列劃掉、沉到清單下面。
+  - 投資紀錄：點投資罐「記一筆投資」（標的、金額、日期、備註；以前的標的可直接選），存在 `investments`，
+    只是紀錄、不改水位。罐子下方「本月已投 x / 目標」＋進度條、「待投入」＝水位 − 記過的投資；
+    目標＝`investMonthlyTarget`，沒設就是那個月收入分到投資罐的錢（先存後花：分進來的就該投出去）。
+    達成時罐子蓋「達成」印章。下方紀錄格可切「收入｜投資」，投資那頁上面列各標的累計（`holdings`）。
+  - 「起始金額」可在收入格裡改（`setOpening`）；空罐子的影子移到罐底外，不再透過玻璃像剩一點。
+  - 點罐子上方的金額開 `JarAmountEditor`：直接輸入「現在有多少」（`setBalance`，差額加在 `opening` 上，
+    不算收入）＋階段目標（`setStages` → `targets: {jar: [金額…]}`，由小到大）。有階段時水位的「滿」＝下一階
+    （全達成＝最後一階），罐子下方顯示「第 n/m 階目標」「還差」和 `StageBar`（每階一顆圓點）；
+    玩樂罐不設階段，目標就是願望清單。
+  - iPhone（`Mobile/MobileJarsView.swift`，2026-12-02）：分頁列「記帳」（筆記、設定收進系統的「更多」）。
+    由上而下：收入卡（按鈕開表單）→ 2×2 罐子 → 願望 → 固定支出 → 收入／投資紀錄；所有編輯走底部 `Form` 表單
+    （記收入、花一筆／記投資／挪錢、金額與階段目標、固定支出、願望、比例），刪除用長按選單。
+    跟 Mac 共用 `Views/JarShared.swift`（`JarFormat` 金額／排程字串、`JarDetailLines` 罐子下方說明）與 `JarArt.swift`。
+    手機不做「支出明細」（Mac 才有）。
+- ④ Claude 可代記收入（照 `ratios` 算好 `split` 寫入）、補固定支出與願望；insights 可提醒必要罐快不夠付。
+
 ## 6. 遷移順序
 
 每一步可單獨 ship；**搬家與改行為分開 commit**；用舊 worktree 的 diff 驗證輸出不變；

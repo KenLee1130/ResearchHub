@@ -50,7 +50,8 @@ final class MobileNavigation {
     }
 }
 
-enum MobileTab: Hashable { case today, calendar, notes, pomodoro, settings }
+/// 順序＝分頁列順序；iPhone 一排放 4 個＋「更多」（筆記、設定收在更多裡）
+enum MobileTab: Hashable { case today, calendar, ledger, pomodoro, notes, settings }
 
 struct MobileRootView: View {
     @Environment(FileSystemStore.self) private var store
@@ -111,11 +112,14 @@ struct MobileRootView: View {
                     Tab("行事曆", systemImage: "calendar", value: .calendar) {
                         MobileCalendarView()
                     }
-                    Tab("筆記", systemImage: "folder", value: .notes) {
-                        MobileNotesView()
+                    Tab("記帳", systemImage: "dollarsign.circle", value: .ledger) {
+                        MobileJarsView()
                     }
                     Tab("蕃茄鐘", systemImage: "timer", value: .pomodoro) {
                         MobilePomodoroView()
+                    }
+                    Tab("筆記", systemImage: "folder", value: .notes) {
+                        MobileNotesView()
                     }
                     Tab("設定", systemImage: "gearshape", value: .settings) {
                         MobileSettingsView()
@@ -146,6 +150,7 @@ struct MobileRootView: View {
             generalTodos.configure(rootURL: store.rootURL)
             pomodoro.configure(rootURL: store.rootURL)
             gate.configure(rootURL: store.rootURL)
+            AppContainer.shared.jars.configure(rootURL: store.rootURL)
             AppContainer.shared.librarySync.configure(rootURL: store.rootURL) // 開 app：先跟 iCloud 要 Mac 的更新
         }
         // 回到前景：Mac 可能改過東西 → 跟 iCloud 要最新版；進背景就停止監看
@@ -177,6 +182,7 @@ struct MobileRootView: View {
             generalTodos.configure(rootURL: store.rootURL)
             pomodoro.configure(rootURL: store.rootURL)
             gate.configure(rootURL: store.rootURL)
+            AppContainer.shared.jars.configure(rootURL: store.rootURL)
             AppContainer.shared.librarySync.configure(rootURL: store.rootURL)
         }
     }
