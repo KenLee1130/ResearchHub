@@ -358,8 +358,9 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   - 點罐子記帳：必要／玩樂罐開「花一筆」（金額、說明、類別；先列從這罐扣的類別），寫一行
     `LedgerParser.line` 到當天日記最後（`FileSystemStore.appendJournalLine`，不加 `- [ ]`）——
     支出的唯一來源仍是日記。投資／儲蓄罐開「拿錢出來」，寫一筆 `moves` 挪到別的罐子。
-  - 固定支出的「這個月繳了沒」：扣款日已過自動算繳了；還沒到可勾「先繳了」（`paidEarly` 記 `yyyy-MM`，
-    那期提前扣、`nextCharge` 跳到下一期）。繳了的那列劃掉、沉到清單下面。
+  - 固定支出的「這個月繳了沒」：預設扣款日一到就算繳了；勾選框兩個方向都能改（`setPaidThisMonth`）——
+    扣款日前打勾＝先繳（`paidEarly`，那期提前扣、`nextCharge` 跳到下一期），扣款日後取消＝其實還沒繳
+    （`notPaid`，那期先不扣、列上紅字「已過扣款日，還沒繳」）。都記 `yyyy-MM`。繳了的那列劃掉、沉到清單下面。
   - 「起始金額」可在收入格裡改（`setOpening`）；空罐子的影子移到罐底外，不再透過玻璃像剩一點。
 - ④ Claude 可代記收入（照 `ratios` 算好 `split` 寫入）、補固定支出與願望；insights 可提醒必要罐快不夠付。
 

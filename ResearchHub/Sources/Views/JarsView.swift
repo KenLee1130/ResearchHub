@@ -334,21 +334,20 @@ struct JarsView: View {
     private func fixedRow(_ f: JarFixed, now: Date) -> some View {
         let active = f.isActive(on: now)
         let paid = f.isPaidThisMonth(now)        // nil = 這個月不用繳
-        let auto = f.isAutoPaidThisMonth(now)    // 扣款日已過：自動算繳了
+        let overdue = f.isOverdueThisMonth(now)  // 扣款日過了但取消了打勾
         let struck = paid == true
         return HStack(spacing: 8) {
             if let paid {
                 Button {
-                    jars.togglePaidEarly(f.id, month: now)
+                    jars.togglePaidThisMonth(f.id, now: now)
                 } label: {
                     Image(systemName: paid ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 15))
                         .foregroundStyle(paid ? AnyShapeStyle(JarKind.need.deep) : AnyShapeStyle(.secondary))
                 }
                 .buttonStyle(.plain)
-                .disabled(auto)
-                .help(auto ? "扣款日已過，這個月自動算已繳"
-                           : (paid ? "取消「這個月已先繳」" : "這個月已經先繳了（從必要罐扣）"))
+                .help(paid ? "取消打勾：這個月其實還沒繳（先不從罐子扣）"
+                           : (overdue ? "繳了就打勾（從罐子扣）" : "這個月已經先繳了（從罐子扣）"))
             } else {
                 Image(systemName: "circle.dashed")
                     .font(.system(size: 15))
@@ -367,7 +366,7 @@ struct JarsView: View {
                             .lineLimit(1)
                         Text(Self.fixedSchedule(f, now: now))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(overdue ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                             .lineLimit(1)
                     }
                     Spacer()
@@ -398,6 +397,7 @@ struct JarsView: View {
         }
         if f.jar != .need { parts.append(L("從\(f.jar.title)罐")) }
         if f.isPaidThisMonth(now) == true { parts.append(L("本月已繳")) }
+        if f.isOverdueThisMonth(now) { parts.append(L("已過扣款日，還沒繳")) }
         if let end = f.end {
             parts.append(f.isActive(on: now) ? L("到 \(PlanTimeInput.dayText(end))") : L("已到期"))
         } else if let next = f.nextCharge(after: now) {

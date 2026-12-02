@@ -75,15 +75,37 @@ final class JarBookTests: XCTestCase {
         // 標「先繳了」→ 這一期提前算扣、下次跳到下個月
         f.paidEarly = ["2026-12"]
         XCTAssertEqual(f.isPaidThisMonth(day(2026, 12, 2), calendar: calendar), true)
-        XCTAssertFalse(f.isAutoPaidThisMonth(day(2026, 12, 2), calendar: calendar))
         XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 2), calendar: calendar), [day(2026, 12, 10)])
         XCTAssertEqual(f.nextCharge(after: day(2026, 12, 2), calendar: calendar), day(2027, 1, 10))
         // 10 號當天與之後：自動算繳了，不會重複扣
-        XCTAssertTrue(f.isAutoPaidThisMonth(day(2026, 12, 10), calendar: calendar))
+        XCTAssertEqual(f.isPaidThisMonth(day(2026, 12, 10), calendar: calendar), true)
         XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 31), calendar: calendar).count, 1)
         // 每年一次的，別的月份不用繳
         let yearly = JarFixed(name: "保險", amount: 9_600, day: 15, everyMonths: 12, start: day(2026, 3, 1))
         XCTAssertNil(yearly.isPaidThisMonth(day(2026, 12, 2), calendar: calendar))
+    }
+
+    func testUncheckingAfterChargeDayStopsTheChargeUntilCheckedAgain() {
+        var f = JarFixed(name: "Spotify", amount: 228, day: 2, start: day(2026, 11, 1))
+        let today = day(2026, 12, 2)
+        XCTAssertEqual(f.isPaidThisMonth(today, calendar: calendar), true)
+        f.setPaidThisMonth(false, now: today, calendar: calendar)
+        XCTAssertEqual(f.notPaid, ["2026-12"])
+        XCTAssertEqual(f.isPaidThisMonth(today, calendar: calendar), false)
+        XCTAssertTrue(f.isOverdueThisMonth(today, calendar: calendar))
+        XCTAssertEqual(f.charges(from: day(2026, 11, 1), through: day(2026, 12, 31), calendar: calendar), [day(2026, 11, 2)])
+        f.setPaidThisMonth(true, now: today, calendar: calendar)
+        XCTAssertEqual(f.notPaid, [])
+        XCTAssertEqual(f.paidEarly, [])
+        XCTAssertEqual(f.charges(from: day(2026, 11, 1), through: day(2026, 12, 31), calendar: calendar).count, 2)
+        // 扣款日前：打勾 = 先繳、取消 = 回到沒繳
+        var g = JarFixed(name: "學貸", amount: 3_528, day: 10, start: day(2026, 11, 1))
+        g.setPaidThisMonth(true, now: today, calendar: calendar)
+        XCTAssertEqual(g.paidEarly, ["2026-12"])
+        g.setPaidThisMonth(false, now: today, calendar: calendar)
+        XCTAssertEqual(g.paidEarly, [])
+        XCTAssertEqual(g.notPaid, [])
+        XCTAssertFalse(g.isOverdueThisMonth(today, calendar: calendar))
     }
 
     func testPaidEarlyIsWrittenOnlyWhenPresent() throws {
