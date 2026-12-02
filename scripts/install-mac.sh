@@ -59,3 +59,35 @@ if [[ -d "$RESIGN_REPO/.git" ]]; then
     && echo "✓ 重簽 clone 已同步" \
     || echo "⚠ 重簽 clone 同步失敗（不影響 Mac 版）"
 fi
+
+# 診斷 Xcode 為什麼隔幾天就把 Apple ID 登出（每小時記一行，被登出時存下系統紀錄）。
+# 腳本放 ~/Library 下（launchd 讀不到 ~/Desktop），LaunchAgent 第一次才載入。
+DIAG_DIR="$HOME/Library/Application Support/ResearchHub/diagnostics"
+WATCH_PLIST="$HOME/Library/LaunchAgents/com.researchhub.xcode-account-watch.plist"
+mkdir -p "$DIAG_DIR"
+install -m 755 scripts/xcode_account_watch.sh "$DIAG_DIR/xcode_account_watch.sh"
+if [[ ! -f "$WATCH_PLIST" ]]; then
+  cat > "$WATCH_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.researchhub.xcode-account-watch</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>$DIAG_DIR/xcode_account_watch.sh</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>3600</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardErrorPath</key>
+    <string>$HOME/Library/Logs/researchhub-xcode-account.log</string>
+</dict>
+</plist>
+PLIST
+  launchctl bootstrap "gui/$(id -u)" "$WATCH_PLIST" 2>/dev/null || true
+fi
+echo "✓ Xcode 帳號監看已安裝（~/Library/Logs/researchhub-xcode-account.log）"
