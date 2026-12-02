@@ -172,9 +172,7 @@ struct JarsView: View {
         return L("已照 \(ratioText(book.ratios)) 分進四個罐子")
     }
 
-    private func ratioText(_ r: JarRatios) -> String {
-        JarKind.allCases.map { "\(Int((r[$0] / max(r.total, 0.0001) * 100).rounded()))" }.joined(separator: " / ")
-    }
+    private func ratioText(_ r: JarRatios) -> String { JarFormat.ratioText(r) }
 
     private func deposit() {
         let cleaned = amountText.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
@@ -263,87 +261,13 @@ struct JarsView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                jarDetail(kind, book: book, balance: balance, target: target, now: now)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                JarDetailLines(kind: kind, book: book, balance: balance, now: now) { amount in
+                    jars.addMove(from: .fun, to: .need, amount: amount, note: L("補必要罐"))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(10)
         }
-    }
-
-    @ViewBuilder
-    private func jarDetail(_ kind: JarKind, book: JarBook, balance: Double, target: Double, now: Date) -> some View {
-        let stages = kind == .fun ? nil : book.stageProgress(for: kind, balance: balance)
-        VStack(alignment: .leading, spacing: 3) {
-            switch kind {
-            case .need:
-                let monthly = book.monthlyFixed(on: now)
-                if balance < 0 {
-                    Text("不夠付固定支出了").font(.caption.weight(.semibold)).foregroundStyle(.red)
-                    Button("從玩樂罐補 \(Self.money(-balance))") {
-                        jars.addMove(from: .fun, to: .need, amount: -balance, note: L("補必要罐"))
-                    }
-                    .font(.caption)
-                    .buttonStyle(.link)
-                    .help("願望進度會跟著倒退")
-                } else {
-                    if monthly > 0, let months = book.monthsCovered(balance: balance, on: now) {
-                        if stages == nil { detailLine("固定支出每月 \(Self.money(monthly))") }
-                        detailLine("還撐得了 \(String(format: "%.1f", months)) 個月", strong: months < 1)
-                    } else if stages == nil {
-                        detailLine("還沒有固定支出")
-                    }
-                    if let stages { stageLines(stages, color: kind.fill) }
-                }
-            case .invest:
-                let done = book.invested(inMonthOf: now)
-                if let goal = book.investTarget(forMonthOf: now) {
-                    detailLine(done >= goal ? "本月目標達成！\(Self.money(done))" : "本月已投 \(Self.money(done)) / \(Self.money(goal))")
-                    MonthBar(fraction: done / goal, color: kind.fill)
-                } else {
-                    detailLine("本月已投 \(Self.money(done))")
-                }
-                detailLine("待投入 \(Self.money(balance - book.investedTotal(asOf: now)))")
-                if let stages { stageLines(stages, color: kind.fill, compact: true) }
-            case .save:
-                if let stages {
-                    stageLines(stages, color: kind.fill)
-                } else {
-                    detailLine("緊急預備金目標 \(Self.money(target))")
-                    detailLine("已達成 \(Int((max(balance, 0) / max(target, 1) * 100).rounded()))%")
-                }
-            case .fun:
-                if let first = book.goalProgress(funBalance: balance).first {
-                    detailLine("存給：\(first.goal.name)")
-                    detailLine(first.remaining > 0 ? "還差 \(Self.money(first.remaining))" : "已經存夠了！")
-                } else {
-                    detailLine("還沒有願望")
-                }
-            }
-        }
-    }
-
-    /// 階段目標：第幾階、還差多少、一條標了各階的進度條
-    @ViewBuilder
-    private func stageLines(_ p: JarBook.StageProgress, color: Color, compact: Bool = false) -> some View {
-        if let next = p.next {
-            if compact {
-                detailLine("第 \(p.reached + 1)/\(p.stages.count) 階 \(Self.money(next))，還差 \(Self.money(p.remaining))")
-            } else {
-                detailLine("第 \(p.reached + 1)/\(p.stages.count) 階目標 \(Self.money(next))")
-                detailLine("還差 \(Self.money(p.remaining))")
-            }
-        } else {
-            detailLine("\(p.stages.count) 階目標全部達成！")
-        }
-        StageBar(stages: p.stages, balance: p.balance, color: color)
-    }
-
-    private func detailLine(_ text: LocalizedStringKey, strong: Bool = false) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(strong ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
     }
 
     // MARK: - 願望
@@ -448,25 +372,7 @@ struct JarsView: View {
         .animation(.easeOut(duration: 0.2), value: struck)
     }
 
-    static func fixedSchedule(_ f: JarFixed, now: Date) -> String {
-        var parts: [String] = []
-        switch f.everyMonths {
-        case 1: parts.append(L("每月 \(f.day) 號"))
-        case 12:
-            let month = Calendar.current.component(.month, from: f.start)
-            parts.append(L("每年 \(month)/\(f.day)"))
-        default: parts.append(L("每 \(f.everyMonths) 個月的 \(f.day) 號"))
-        }
-        if f.jar != .need { parts.append(L("從\(f.jar.title)罐")) }
-        if f.isPaidThisMonth(now) == true { parts.append(L("本月已繳")) }
-        if f.isOverdueThisMonth(now) { parts.append(L("已過扣款日，還沒繳")) }
-        if let end = f.end {
-            parts.append(f.isActive(on: now) ? L("到 \(PlanTimeInput.dayText(end))") : L("已到期"))
-        } else if let next = f.nextCharge(after: now) {
-            parts.append(L("下次 \(next.formatted(.dateTime.month().day()))"))
-        }
-        return parts.joined(separator: "・")
-    }
+    static func fixedSchedule(_ f: JarFixed, now: Date) -> String { JarFormat.fixedSchedule(f, now: now) }
 
     // MARK: - 收入紀錄
 
@@ -590,13 +496,7 @@ struct JarsView: View {
         }
     }
 
-    static func money(_ v: Double) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.maximumFractionDigits = v.rounded() == v ? 0 : 2
-        let s = f.string(from: NSNumber(value: abs(v))) ?? String(abs(v))
-        return (v < 0 ? "−" : "") + "NT$ " + s
-    }
+    static func money(_ v: Double) -> String { JarFormat.money(v) }
 }
 
 // MARK: - 一筆收入分到哪幾罐（細長色條）

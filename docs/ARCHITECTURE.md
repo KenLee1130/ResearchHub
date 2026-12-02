@@ -353,7 +353,7 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   中間四個罐子（`JarArt.swift` 的 `JarGraphic`：SwiftUI 畫的玻璃罐、水位動畫、存入時金幣依序掉進去、
   「チャリン」效果字），下面願望（排序、買了、編輯）、固定支出（表單編輯，到期日可省略）、收入紀錄（右鍵刪除）。
   必要罐變負時給「從玩樂罐補」按鈕（寫一筆 `moves`，願望進度跟著倒退）。罐子名稱的字是 RocknRoll One
-  （`Resources/Fonts/RocknRollOne-Regular.ttf`，SIL OFL，授權檔同資料夾；`Manga.title` 執行時註冊，找不到時退回系統圓體粗字）。iPhone 版之後再做。
+  （`Resources/Fonts/RocknRollOne-Regular.ttf`，SIL OFL，授權檔同資料夾；`Manga.title` 執行時註冊，找不到時退回系統圓體粗字）。
 - 補（2026-12-02）：
   - 點罐子記帳：必要／玩樂罐開「花一筆」（金額、說明、類別；先列從這罐扣的類別），寫一行
     `LedgerParser.line` 到當天日記最後（`FileSystemStore.appendJournalLine`，不加 `- [ ]`）——
@@ -370,6 +370,11 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
     不算收入）＋階段目標（`setStages` → `targets: {jar: [金額…]}`，由小到大）。有階段時水位的「滿」＝下一階
     （全達成＝最後一階），罐子下方顯示「第 n/m 階目標」「還差」和 `StageBar`（每階一顆圓點）；
     玩樂罐不設階段，目標就是願望清單。
+  - iPhone（`Mobile/MobileJarsView.swift`，2026-12-02）：分頁列「記帳」（筆記、設定收進系統的「更多」）。
+    由上而下：收入卡（按鈕開表單）→ 2×2 罐子 → 願望 → 固定支出 → 收入／投資紀錄；所有編輯走底部 `Form` 表單
+    （記收入、花一筆／記投資／挪錢、金額與階段目標、固定支出、願望、比例），刪除用長按選單。
+    跟 Mac 共用 `Views/JarShared.swift`（`JarFormat` 金額／排程字串、`JarDetailLines` 罐子下方說明）與 `JarArt.swift`。
+    手機不做「支出明細」（Mac 才有）。
 - ④ Claude 可代記收入（照 `ratios` 算好 `split` 寫入）、補固定支出與願望；insights 可提醒必要罐快不夠付。
 
 ## 6. 遷移順序
