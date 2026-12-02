@@ -353,7 +353,7 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   中間四個罐子（`JarArt.swift` 的 `JarGraphic`：SwiftUI 畫的玻璃罐、水位動畫、存入時金幣依序掉進去、
   「チャリン」效果字），下面願望（排序、買了、編輯）、固定支出（表單編輯，到期日可省略）、收入紀錄（右鍵刪除）。
   必要罐變負時給「從玩樂罐補」按鈕（寫一筆 `moves`，願望進度跟著倒退）。罐子名稱的字是 RocknRoll One
-  （`Manga.title`；沒放進 bundle 時退回系統圓體粗字）。iPhone 版之後再做。
+  （`Resources/Fonts/RocknRollOne-Regular.ttf`，SIL OFL，授權檔同資料夾；`Manga.title` 執行時註冊，找不到時退回系統圓體粗字）。iPhone 版之後再做。
 - ④ Claude 可代記收入（照 `ratios` 算好 `split` 寫入）、補固定支出與願望；insights 可提醒必要罐快不夠付。
 
 ## 6. 遷移順序
