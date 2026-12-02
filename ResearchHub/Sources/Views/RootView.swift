@@ -444,6 +444,7 @@ struct RootView: View {
             pomodoro.configure(rootURL: store.rootURL)
             AppContainer.shared.flowAwayWatcher.start(pomodoro)
             generalTodos.configure(rootURL: store.rootURL)
+            AppContainer.shared.jars.configure(rootURL: store.rootURL)
             AppContainer.shared.librarySync.configure(rootURL: store.rootURL) // 開 app：先跟 iCloud 要手機的更新
             AppContainer.shared.blockEditor.preload() // 預載日記編輯器，切分頁即時顯示
             reloadNoteTreeInBackground()
@@ -459,6 +460,7 @@ struct RootView: View {
             eventStore.configure(rootURL: store.rootURL)
             pomodoro.configure(rootURL: store.rootURL)
             generalTodos.configure(rootURL: store.rootURL)
+            AppContainer.shared.jars.configure(rootURL: store.rootURL)
             AppContainer.shared.librarySync.configure(rootURL: store.rootURL)
             reloadNoteTreeInBackground()
         }

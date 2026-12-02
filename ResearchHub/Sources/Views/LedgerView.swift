@@ -4,10 +4,35 @@ import AppKit
 import HubStore
 import HubCore
 
-/// 記帳分頁（docs/ARCHITECTURE.md 5.1 ③）：按月看支出——總額與上月比、類別排行（點了過濾明細）、
+/// 記帳分頁：上方切換「罐子」（5.7，先存後花）與「支出明細」（5.1）。
+struct LedgerView: View {
+    @AppStorage("ledger.page") private var page = "jars"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $page) {
+                Text("罐子").tag("jars")
+                Text("支出明細").tag("spending")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            if page == "spending" {
+                LedgerSpendingView()
+            } else {
+                JarsView()
+            }
+        }
+        .navigationTitle("記帳")
+    }
+}
+
+/// 支出明細（docs/ARCHITECTURE.md 5.1 ③）：按月看支出——總額與上月比、類別排行（點了過濾明細）、
 /// 12 個月趨勢（點了切月）、當月明細依天分組（點了跳到那天的日記改金額）。
 /// 資料來源只有日記裡的 `@spend`；這頁不寫檔，要改就回日記改。
-struct LedgerView: View {
+struct LedgerSpendingView: View {
     @Environment(FileSystemStore.self) private var store
     @Environment(GeneralTodoStore.self) private var generalStore
 
@@ -34,7 +59,6 @@ struct LedgerView: View {
                 content
             }
         }
-        .navigationTitle("記帳")
         .onAppear {
             reload()
             animateBars = false

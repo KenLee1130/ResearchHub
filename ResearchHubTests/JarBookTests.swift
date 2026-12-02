@@ -1,0 +1,178 @@
+// 守罐子記帳的契約（docs/ARCHITECTURE.md 5.7；JarBook.swift、JarStore.swift）：
+// 收入照比例拆、固定支出每月扣與到期、日記 @spend 依類別扣、願望依序存、jars.json 容錯解碼。
+import XCTest
+@testable import ResearchHub
+@testable import HubStore
+@testable import HubCore
+
+final class JarBookTests: XCTestCase {
+    private let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        return c
+    }()
+
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d))!
+    }
+
+    // MARK: 拆收入
+
+    func testDefaultSplitIs50_20_15_15AndSumsToAmount() {
+        let s = JarRatios.default.split(30_000)
+        XCTAssertEqual(s[.need], 15_000)
+        XCTAssertEqual(s[.invest], 6_000)
+        XCTAssertEqual(s[.save], 4_500)
+        XCTAssertEqual(s[.fun], 4_500)
+    }
+
+    func testOddAmountRemainderGoesToNeedJar() {
+        let s = JarRatios.default.split(1_003)
+        XCTAssertEqual(s.values.reduce(0, +), 1_003, accuracy: 0.0001)
+        XCTAssertEqual(s[.invest], 201)   // 200.6 → 201
+        XCTAssertEqual(s[.save], 150)     // 150.45 → 150
+        XCTAssertEqual(s[.fun], 150)
+        XCTAssertEqual(s[.need], 502)
+    }
+
+    func testRatiosThatDoNotSumToOneAreNormalised() {
+        let s = JarRatios(need: 5, invest: 2, save: 1.5, fun: 1.5).split(10_000)
+        XCTAssertEqual(s[.need], 5_000)
+        XCTAssertEqual(s[.invest], 2_000)
+    }
+
+    // MARK: 固定支出
+
+    func testMonthlyChargeOn31stFallsOnMonthEndInShortMonths() {
+        let f = JarFixed(name: "房租", amount: 8_000, day: 31, start: day(2027, 1, 1))
+        let dates = f.charges(from: day(2027, 1, 1), through: day(2027, 4, 30), calendar: calendar)
+        XCTAssertEqual(dates, [day(2027, 1, 31), day(2027, 2, 28), day(2027, 3, 31), day(2027, 4, 30)])
+    }
+
+    func testChargesStopAfterEndDateAndStartMidMonthSkipsEarlierDay() {
+        // 12/10 開始、每月 5 號扣：12/5 已過不算，第一次是 1/5；到期 3/5（含）
+        let f = JarFixed(name: "學貸", amount: 3_000, day: 5, start: day(2026, 12, 10), end: day(2027, 3, 5))
+        let dates = f.charges(from: day(2026, 12, 1), through: day(2027, 12, 31), calendar: calendar)
+        XCTAssertEqual(dates, [day(2027, 1, 5), day(2027, 2, 5), day(2027, 3, 5)])
+        XCTAssertTrue(f.isActive(on: day(2027, 3, 5), calendar: calendar))
+        XCTAssertFalse(f.isActive(on: day(2027, 3, 6), calendar: calendar))
+    }
+
+    func testYearlyChargeAndMonthlyEquivalent() {
+        let f = JarFixed(name: "保險", amount: 12_000, day: 15, everyMonths: 12, start: day(2026, 3, 1))
+        let dates = f.charges(from: day(2026, 1, 1), through: day(2028, 12, 31), calendar: calendar)
+        XCTAssertEqual(dates, [day(2026, 3, 15), day(2027, 3, 15), day(2028, 3, 15)])
+        XCTAssertEqual(f.monthlyAmount, 1_000)
+        XCTAssertEqual(f.nextCharge(after: day(2027, 4, 1), calendar: calendar), day(2028, 3, 15))
+    }
+
+    // MARK: 餘額
+
+    func testBalancesCombineOpeningIncomesFixedSpendsGoalsAndMoves() {
+        var book = JarBook(startedAt: day(2027, 1, 1), opening: [.need: 1_000, .fun: 500])
+        book.incomes = [JarIncome(date: day(2027, 1, 2), amount: 30_000, split: JarRatios.default.split(30_000)),
+                        JarIncome(date: day(2027, 1, 20), amount: 2_000, note: "報帳", split: [.need: 2_000])]
+        book.fixed = [JarFixed(name: "Spotify", amount: 150, day: 10, start: day(2027, 1, 1))]
+        book.goals = [JarGoal(name: "耳機", amount: 3_000, boughtAt: day(2027, 1, 25))]
+        book.moves = [JarMove(date: day(2027, 1, 26), from: .fun, to: .need, amount: 200)]
+        let spends = [
+            LedgerEntry(day: day(2026, 12, 31), amount: 999, category: "餐費", note: "", lineIndex: 0),   // 開始前：不算
+            LedgerEntry(day: day(2027, 1, 3), amount: 120, category: "餐費", note: "", lineIndex: 0),
+            LedgerEntry(day: day(2027, 1, 4), amount: 300, category: "娛樂", note: "", lineIndex: 0),
+        ]
+        let b = book.balances(asOf: day(2027, 1, 31), spends: spends, calendar: calendar)
+        XCTAssertEqual(b[.need], 1_000 + 15_000 + 2_000 - 150 - 120 + 200)
+        XCTAssertEqual(b[.invest], 6_000)
+        XCTAssertEqual(b[.save], 4_500)
+        XCTAssertEqual(b[.fun], 500 + 4_500 - 300 - 3_000 - 200)
+
+        // 1/15 那天：第二筆收入、買耳機、挪錢都還沒發生
+        let mid = book.balances(asOf: day(2027, 1, 15), spends: spends, calendar: calendar)
+        XCTAssertEqual(mid[.need], 1_000 + 15_000 - 150 - 120)
+        XCTAssertEqual(mid[.fun], 500 + 4_500 - 300)
+    }
+
+    func testCategoryMappingIsCaseInsensitiveAndDefaultsToNeed() {
+        let book = JarBook(startedAt: day(2027, 1, 1), categoryJars: ["Fun": .fun, "存錢": .save])
+        XCTAssertEqual(book.jar(forCategory: "fun"), .fun)
+        XCTAssertEqual(book.jar(forCategory: " 存錢 "), .save)
+        XCTAssertEqual(book.jar(forCategory: "餐費"), .need)
+    }
+
+    func testMonthsCoveredUsesActiveFixedOnly() {
+        var book = JarBook(startedAt: day(2027, 1, 1))
+        book.fixed = [JarFixed(name: "A", amount: 1_000, day: 1, start: day(2027, 1, 1)),
+                      JarFixed(name: "舊", amount: 5_000, day: 1, start: day(2025, 1, 1), end: day(2026, 6, 1)),
+                      JarFixed(name: "年費", amount: 12_000, day: 1, everyMonths: 12, start: day(2027, 1, 1))]
+        XCTAssertEqual(book.monthlyFixed(on: day(2027, 2, 1), calendar: calendar), 2_000)
+        XCTAssertEqual(book.monthsCovered(balance: 5_000, on: day(2027, 2, 1), calendar: calendar), 2.5)
+        XCTAssertEqual(book.monthsCovered(balance: -10, on: day(2027, 2, 1), calendar: calendar), 0)
+        XCTAssertNil(JarBook(startedAt: .now).monthsCovered(balance: 100, on: .now))
+    }
+
+    // MARK: 願望
+
+    func testGoalsFillInOrderAndSkipBoughtOnes() {
+        var book = JarBook(startedAt: day(2027, 1, 1))
+        book.goals = [JarGoal(name: "已買", amount: 999, boughtAt: day(2027, 1, 2)),
+                      JarGoal(name: "相機", amount: 30_000),
+                      JarGoal(name: "旅行", amount: 60_000)]
+        let p = book.goalProgress(funBalance: 40_000)
+        XCTAssertEqual(p.map(\.goal.name), ["相機", "旅行"])
+        XCTAssertEqual(p[0].saved, 30_000)
+        XCTAssertEqual(p[0].fraction, 1)
+        XCTAssertEqual(p[1].saved, 10_000)
+        XCTAssertEqual(p[1].remaining, 50_000)
+        XCTAssertEqual(book.goalProgress(funBalance: -500).first?.saved, 0)
+    }
+
+    func testTargetsDefaultsAndOverrides() {
+        var book = JarBook(startedAt: day(2027, 1, 1))
+        XCTAssertEqual(book.target(for: .need, balance: 0, on: day(2027, 1, 1), calendar: calendar), 10_000)
+        book.fixed = [JarFixed(name: "房租", amount: 8_000, day: 1, start: day(2027, 1, 1))]
+        XCTAssertEqual(book.target(for: .need, balance: 0, on: day(2027, 1, 1), calendar: calendar), 24_000)
+        XCTAssertEqual(book.target(for: .save, balance: 0, on: day(2027, 1, 1), calendar: calendar), 48_000)
+        XCTAssertEqual(book.target(for: .invest, balance: 12_000, on: day(2027, 1, 1), calendar: calendar), 30_000)
+        XCTAssertEqual(JarBook.nextMilestone(after: 1_000_000), 2_000_000)
+        book.targets = [.save: 100_000]
+        XCTAssertEqual(book.target(for: .save, balance: 0, on: day(2027, 1, 1), calendar: calendar), 100_000)
+    }
+
+    // MARK: jars.json
+
+    func testRoundTripThroughStoreEncoding() throws {
+        var book = JarBook(startedAt: day(2027, 1, 1), opening: [.save: 20_000])
+        book.incomes = [JarIncome(date: day(2027, 1, 2), amount: 1_000, note: "家教", split: JarRatios.default.split(1_000))]
+        book.fixed = [JarFixed(name: "學貸", amount: 3_000, day: 5, start: day(2027, 1, 1), end: day(2030, 6, 5))]
+        book.goals = [JarGoal(name: "相機", amount: 30_000)]
+        let data = try XCTUnwrap(JarStore.encode(book))
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertTrue(json.contains(#""need" : 500"#), json)
+        XCTAssertEqual(JarStore.decode(data), book)
+    }
+
+    func testHandWrittenFileWithChineseJarNamesPlainDatesAndOneBrokenEntry() throws {
+        let json = """
+        {
+          "startedAt": "2027-01-01",
+          "opening": { "玩樂": 800 },
+          "incomes": [
+            { "date": "2027-01-03", "amount": 10000 },
+            { "date": "2027-01-04", "amount": 500, "split": { "儲蓄": 500 } },
+            { "amount": "壞掉的一筆" }
+          ],
+          "fixed": [ { "name": "Netflix", "amount": 390, "day": 40, "jar": "玩樂" } ],
+          "categoryJars": { "娛樂": "fun", "旅行": "玩樂", "亂寫": "不存在" }
+        }
+        """
+        let book = try XCTUnwrap(JarStore.decode(Data(json.utf8)))
+        XCTAssertEqual(book.ratios, .default)
+        XCTAssertEqual(book.opening[.fun], 800)
+        XCTAssertEqual(book.incomes.count, 2)
+        XCTAssertEqual(book.incomes[0].split, JarRatios.default.split(10_000))   // 沒寫 split → 照預設比例
+        XCTAssertFalse(book.incomes[1].isSplit)
+        XCTAssertEqual(book.fixed.first?.day, 31)
+        XCTAssertEqual(book.fixed.first?.jar, .fun)
+        XCTAssertEqual(book.categoryJars, ["娛樂": .fun, "旅行": .fun])
+    }
+}
