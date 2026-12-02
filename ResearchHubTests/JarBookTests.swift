@@ -120,6 +120,35 @@ final class JarBookTests: XCTestCase {
         XCTAssertEqual(JarStore.decode(data)?.fixed.first?.paidEarly, ["2026-12"])
     }
 
+    // MARK: 投資紀錄
+
+    func testInvestmentsTrackMonthlyTargetAndUninvestedWithoutChangingBalance() throws {
+        var book = JarBook(startedAt: day(2026, 12, 1))
+        book.incomes = [JarIncome(date: day(2026, 12, 2), amount: 30_000, split: JarRatios.default.split(30_000)),
+                        JarIncome(date: day(2026, 11, 20), amount: 10_000, split: JarRatios.default.split(10_000))]
+        book.investments = [JarInvestment(date: day(2026, 12, 3), name: "0050", amount: 4_000),
+                            JarInvestment(date: day(2026, 12, 5), name: " 0050 ", amount: 1_000, note: "定期定額"),
+                            JarInvestment(date: day(2026, 11, 25), name: "VOO", amount: 2_000)]
+        // 目標預設 = 這個月分到投資罐的錢（30,000 × 20%）
+        XCTAssertEqual(book.investAllocated(inMonthOf: day(2026, 12, 9), calendar: calendar), 6_000)
+        XCTAssertEqual(book.investTarget(forMonthOf: day(2026, 12, 9), calendar: calendar), 6_000)
+        XCTAssertEqual(book.invested(inMonthOf: day(2026, 12, 9), calendar: calendar), 5_000)
+        book.investMonthlyTarget = 5_000
+        XCTAssertEqual(book.investTarget(forMonthOf: day(2026, 12, 9), calendar: calendar), 5_000)
+        // 水位不動：投資罐還是累計分到的錢；待投入 = 水位 − 記過的投資
+        let b = book.balances(asOf: day(2026, 12, 9), calendar: calendar)
+        XCTAssertEqual(b[.invest], 8_000)
+        XCTAssertEqual(book.investedTotal(asOf: day(2026, 12, 9), calendar: calendar), 7_000)
+        XCTAssertEqual(book.holdings().map(\.name), ["0050", "VOO"])
+        XCTAssertEqual(book.holdings().first?.total, 5_000)
+        XCTAssertEqual(book.holdings().first?.count, 2)
+        // 沒收入也沒設目標的月份沒有目標
+        XCTAssertNil(JarBook(startedAt: .now).investTarget(forMonthOf: .now))
+        // 檔案來回
+        let data = try XCTUnwrap(JarStore.encode(book))
+        XCTAssertEqual(JarStore.decode(data), book)
+    }
+
     // MARK: 記一筆花費
 
     func testSpendLineRoundTripsThroughParser() {

@@ -132,6 +132,20 @@ public final class JarStore {
         mutate { $0.moves.append(JarMove(date: date, from: from, to: to, amount: amount, note: note)) }
     }
 
+    public func addInvestment(name: String, amount: Double, note: String = "", date: Date = .now) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard amount > 0, !n.isEmpty else { return }
+        mutate { $0.investments.append(JarInvestment(date: date, name: n, amount: amount,
+                                                     note: note.trimmingCharacters(in: .whitespaces))) }
+    }
+
+    public func deleteInvestment(_ id: UUID) { mutate { $0.investments.removeAll { $0.id == id } } }
+
+    /// nil = 跟著這個月分到投資罐的錢
+    public func setInvestMonthlyTarget(_ target: Double?) {
+        mutate { $0.investMonthlyTarget = (target ?? 0) > 0 ? target : nil }
+    }
+
     public func setRatios(_ ratios: JarRatios) { mutate { $0.ratios = ratios } }
 
     public func setOpening(_ opening: [JarKind: Double]) { mutate { $0.opening = opening } }

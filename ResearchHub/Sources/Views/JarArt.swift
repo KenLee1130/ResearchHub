@@ -350,3 +350,39 @@ private struct JarShape: View {
         .frame(width: bw, height: bh)
     }
 }
+
+// MARK: - 進度條與印章
+
+/// 細長的本月進度條（墨線框）
+struct MonthBar: View {
+    let fraction: Double
+    let color: Color
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(color.opacity(0.25))
+                Capsule().fill(color)
+                    .frame(width: fraction > 0 ? max(6, geo.size.width * min(fraction, 1)) : 0)
+                Capsule().strokeBorder(Manga.ink.opacity(0.7), lineWidth: 1)
+            }
+        }
+        .frame(height: 7)
+        .animation(.easeInOut(duration: 0.8), value: fraction)
+    }
+}
+
+/// 「達成」印章（低彩度的朱紅、略斜）
+struct AchievedStamp: View {
+    private let red = Color(hex: "#B8615C")
+    var body: some View {
+        Text("達成")
+            .font(Manga.title(15))
+            .foregroundStyle(red)
+            .padding(9)
+            .background(Circle().fill(Manga.paper.opacity(0.85)))
+            .overlay(Circle().strokeBorder(red, lineWidth: 2.2))
+            .overlay(Circle().inset(by: 4).strokeBorder(red.opacity(0.6), lineWidth: 0.8))
+            .rotationEffect(.degrees(-14))
+            .accessibilityLabel(Text("本月投資目標達成"))
+    }
+}

@@ -313,6 +313,40 @@ public nonisolated struct JarMove: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// 一筆實際的投資（買了什麼）。只是紀錄：不改投資罐的水位，用來算「本月已投」與「待投入」。
+public nonisolated struct JarInvestment: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var date: Date
+    /// 標的（例：0050、VOO、定存）
+    public var name: String
+    public var amount: Double
+    public var note: String
+
+    public init(id: UUID = UUID(), date: Date, name: String, amount: Double, note: String = "") {
+        self.id = id; self.date = date; self.name = name; self.amount = amount; self.note = note
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, date, name, amount, note }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        date = try c.decode(Date.self, forKey: .date)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        amount = try c.decode(Double.self, forKey: .amount)
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(date, forKey: .date)
+        try c.encode(name, forKey: .name)
+        try c.encode(amount, forKey: .amount)
+        if !note.isEmpty { try c.encode(note, forKey: .note) }
+    }
+}
+
 /// `.hub/jars.json` 的全部內容
 public nonisolated struct JarBook: Codable, Hashable, Sendable {
     /// 開始用罐子的日子：這天以前的日記 @spend 不算（舊帳不會把罐子扣成負的）
@@ -324,6 +358,10 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
     public var fixed: [JarFixed]
     public var goals: [JarGoal]
     public var moves: [JarMove]
+    /// 實際投了什麼（只是紀錄，不改水位）
+    public var investments: [JarInvestment]
+    /// 每月要投多少；nil = 跟著「這個月收入分到投資罐的錢」
+    public var investMonthlyTarget: Double?
     /// 日記 @spend 類別 → 從哪個罐子扣；沒列的類別從必要罐扣
     public var categoryJars: [String: JarKind]
     /// 各罐的「滿」是多少（畫水位用）；沒寫就用 `defaultTarget`
@@ -331,11 +369,13 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
 
     public init(startedAt: Date, ratios: JarRatios = .default, opening: [JarKind: Double] = [:],
                 incomes: [JarIncome] = [], fixed: [JarFixed] = [], goals: [JarGoal] = [],
-                moves: [JarMove] = [], categoryJars: [String: JarKind] = JarBook.defaultCategoryJars,
+                moves: [JarMove] = [], investments: [JarInvestment] = [], investMonthlyTarget: Double? = nil,
+                categoryJars: [String: JarKind] = JarBook.defaultCategoryJars,
                 targets: [JarKind: Double] = [:]) {
         self.startedAt = startedAt; self.ratios = ratios; self.opening = opening
         self.incomes = incomes; self.fixed = fixed; self.goals = goals; self.moves = moves
         self.categoryJars = categoryJars; self.targets = targets
+        self.investments = investments; self.investMonthlyTarget = investMonthlyTarget
     }
 
     public static let defaultCategoryJars: [String: JarKind] = ["娛樂": .fun]
@@ -421,10 +461,61 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         return (value / 1_000_000).rounded(.up) * 1_000_000 + 1_000_000
     }
 
+    // MARK: 投資紀錄
+
+    private func sameMonth(_ a: Date, _ b: Date, _ calendar: Calendar) -> Bool {
+        calendar.isDate(a, equalTo: b, toGranularity: .month)
+    }
+
+    /// 那個月實際投了多少
+    public func invested(inMonthOf date: Date, calendar: Calendar = .current) -> Double {
+        investments.filter { sameMonth($0.date, date, calendar) }.map(\.amount).reduce(0, +)
+    }
+
+    /// 那個月收入分到投資罐的錢
+    public func investAllocated(inMonthOf date: Date, calendar: Calendar = .current) -> Double {
+        incomes.filter { sameMonth($0.date, date, calendar) }.map { $0.split[.invest] ?? 0 }.reduce(0, +)
+    }
+
+    /// 那個月的投資目標：有設固定金額用它，否則＝那個月分到投資罐的錢；兩者都沒有 = nil
+    public func investTarget(forMonthOf date: Date, calendar: Calendar = .current) -> Double? {
+        if let t = investMonthlyTarget, t > 0 { return t }
+        let a = investAllocated(inMonthOf: date, calendar: calendar)
+        return a > 0 ? a : nil
+    }
+
+    /// 某天（含）為止記過的投資總額
+    public func investedTotal(asOf date: Date, calendar: Calendar = .current) -> Double {
+        let day = calendar.startOfDay(for: date)
+        return investments.filter { calendar.startOfDay(for: $0.date) <= day }.map(\.amount).reduce(0, +)
+    }
+
+    /// 各標的累計（名稱去頭尾空白、不分大小寫合併；金額大到小）
+    public struct Holding: Hashable, Sendable {
+        public let name: String
+        public let total: Double
+        public let count: Int
+    }
+
+    public func holdings() -> [Holding] {
+        var order: [String] = []
+        var names: [String: String] = [:]
+        var totals: [String: (Double, Int)] = [:]
+        for i in investments {
+            let display = i.name.trimmingCharacters(in: .whitespaces)
+            let key = display.lowercased()
+            if names[key] == nil { names[key] = display; order.append(key) }
+            let t = totals[key] ?? (0, 0)
+            totals[key] = (t.0 + i.amount, t.1 + 1)
+        }
+        return order.map { Holding(name: names[$0] ?? $0, total: totals[$0]?.0 ?? 0, count: totals[$0]?.1 ?? 0) }
+            .sorted { $0.total > $1.total }
+    }
+
     // MARK: JSON（鍵用 need/invest/save/fun；Claude 手改容忍缺欄位與中文罐名）
 
     private enum CodingKeys: String, CodingKey {
-        case startedAt, ratios, opening, incomes, fixed, goals, moves, categoryJars, targets
+        case startedAt, ratios, opening, incomes, fixed, goals, moves, investments, investMonthlyTarget, categoryJars, targets
     }
 
     public init(from decoder: Decoder) throws {
@@ -436,6 +527,8 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         fixed = (try? c.decodeIfPresent([Lossy<JarFixed>].self, forKey: .fixed))??.compactMap(\.value) ?? []
         goals = (try? c.decodeIfPresent([Lossy<JarGoal>].self, forKey: .goals))??.compactMap(\.value) ?? []
         moves = (try? c.decodeIfPresent([Lossy<JarMove>].self, forKey: .moves))??.compactMap(\.value) ?? []
+        investments = (try? c.decodeIfPresent([Lossy<JarInvestment>].self, forKey: .investments))??.compactMap(\.value) ?? []
+        investMonthlyTarget = try c.decodeIfPresent(Double.self, forKey: .investMonthlyTarget)
         if let raw = try c.decodeIfPresent([String: String].self, forKey: .categoryJars) {
             categoryJars = raw.compactMapValues(JarKind.init(name:))
         } else {
@@ -453,6 +546,8 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         try c.encode(fixed, forKey: .fixed)
         try c.encode(goals, forKey: .goals)
         try c.encode(moves, forKey: .moves)
+        if !investments.isEmpty { try c.encode(investments, forKey: .investments) }
+        try c.encodeIfPresent(investMonthlyTarget, forKey: .investMonthlyTarget)
         try c.encode(categoryJars.mapValues(\.rawValue), forKey: .categoryJars)
         if !targets.isEmpty { try c.encode(Self.encodeJarMap(targets), forKey: .targets) }
     }

@@ -28,6 +28,8 @@ struct JarsView: View {
     @State private var showOpening = false
     /// 點了哪個罐子（開「花一筆／拿出來」的小視窗）
     @State private var spendingJar: JarKind?
+    /// 下方紀錄格看收入還是投資
+    @AppStorage("jars.records") private var recordsTab = "income"
     @FocusState private var amountFocused: Bool
 
     var body: some View {
@@ -215,12 +217,19 @@ struct JarsView: View {
                     JarGraphic(kind: kind, level: level,
                                dropToken: receives ? dropToken : 0,
                                dropDelay: Double(index) * 0.14)
+                        .overlay(alignment: .topTrailing) {
+                            if kind == .invest, let goal = book.investTarget(forMonthOf: now),
+                               book.invested(inMonthOf: now) >= goal {
+                                AchievedStamp().offset(x: 18, y: 24).transition(.scale(scale: 1.6).combined(with: .opacity))
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 6)
-                .help(kind == .need || kind == .fun ? "點罐子記一筆花費" : "點罐子把錢挪到別的罐子")
+                .help(kind == .need || kind == .fun ? "點罐子記一筆花費"
+                      : (kind == .invest ? "點罐子記一筆投資" : "點罐子把錢挪到別的罐子"))
                 .popover(isPresented: Binding(get: { spendingJar == kind },
                                               set: { if !$0 { spendingJar = nil } }),
                          arrowEdge: .bottom) {
@@ -229,6 +238,10 @@ struct JarsView: View {
                         reloadSpends()
                     } onMove: { to, amount, note in
                         jars.addMove(from: kind, to: to, amount: amount, note: note)
+                    } onInvest: { name, amount, note, date in
+                        jars.addInvestment(name: name, amount: amount, note: note, date: date)
+                    } onSetInvestTarget: { target in
+                        jars.setInvestMonthlyTarget(target)
                     }
                 }
                 Spacer(minLength: 0)
@@ -260,8 +273,14 @@ struct JarsView: View {
                     detailLine("還沒有固定支出")
                 }
             case .invest:
-                detailLine("累計投入 \(Self.money(balance))")
-                detailLine("下一個里程碑 \(Self.money(target))")
+                let done = book.invested(inMonthOf: now)
+                if let goal = book.investTarget(forMonthOf: now) {
+                    detailLine(done >= goal ? "本月目標達成！\(Self.money(done))" : "本月已投 \(Self.money(done)) / \(Self.money(goal))")
+                    MonthBar(fraction: done / goal, color: kind.fill)
+                } else {
+                    detailLine("本月已投 \(Self.money(done))")
+                }
+                detailLine("待投入 \(Self.money(balance - book.investedTotal(asOf: now)))")
             case .save:
                 detailLine("緊急預備金目標 \(Self.money(target))")
                 detailLine("已達成 \(Int((max(balance, 0) / max(target, 1) * 100).rounded()))%")
@@ -411,8 +430,21 @@ struct JarsView: View {
     private func incomesPanel(_ book: JarBook) -> some View {
         MangaPanel {
             VStack(alignment: .leading, spacing: 8) {
-                MangaCaption(text: "收入紀錄")
-                if book.incomes.isEmpty {
+                HStack {
+                    MangaCaption(text: recordsTab == "invest" ? "投資紀錄" : "收入紀錄")
+                    Spacer()
+                    Picker("", selection: $recordsTab) {
+                        Text("收入").tag("income")
+                        Text("投資").tag("invest")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .controlSize(.small)
+                }
+                if recordsTab == "invest" {
+                    investmentsList(book)
+                } else if book.incomes.isEmpty {
                     Text("還沒有收入。上面輸入金額按「存入」。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -427,6 +459,47 @@ struct JarsView: View {
                 }
             }
             .padding(10)
+        }
+    }
+
+    @ViewBuilder
+    private func investmentsList(_ book: JarBook) -> some View {
+        if book.investments.isEmpty {
+            Text("還沒有投資紀錄。點投資罐「記一筆投資」。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            let holdings = book.holdings()
+            Text(holdings.prefix(4).map { "\($0.name) \(Self.money($0.total))" }.joined(separator: "・"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(book.investments.sorted { $0.date > $1.date }) { inv in
+                        HStack(spacing: 8) {
+                            Text(verbatim: inv.date.formatted(.dateTime.month().day()))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(inv.name).font(.callout).lineLimit(1)
+                                if !inv.note.isEmpty {
+                                    Text(inv.note).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            Text(Self.money(inv.amount)).font(.callout.monospacedDigit())
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                        .modifier(HoverRow())
+                        .contextMenu {
+                            Button("刪除這筆投資", role: .destructive) { jars.deleteInvestment(inv.id) }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -793,7 +866,7 @@ private struct FixedEditorSheet: View {
     }
 }
 
-// MARK: - 點罐子：花一筆（必要、玩樂）／挪出去（投資、儲蓄）
+// MARK: - 點罐子：花一筆（必要、玩樂）／記投資（投資）／挪出去（投資、儲蓄）
 
 private struct JarSpendPopover: View {
     let kind: JarKind
@@ -801,15 +874,21 @@ private struct JarSpendPopover: View {
     let categories: [String]
     let onSpend: (Double, String?, String) -> Void
     let onMove: (JarKind, Double, String) -> Void
+    var onInvest: (String, Double, String, Date) -> Void = { _, _, _, _ in }
+    var onSetInvestTarget: (Double?) -> Void = { _ in }
 
+    private enum Mode: Hashable { case spend, invest, move }
+
+    @State private var mode: Mode = .move
     @State private var amountText = ""
     @State private var note = ""
     @State private var category = ""
     @State private var moveTo: JarKind = .need
+    @State private var assetName = ""
+    @State private var investDate = Calendar.current.startOfDay(for: .now)
+    @State private var targetText = ""
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
-
-    private var spends: Bool { kind == .need || kind == .fun }
 
     /// 先列從這個罐子扣的類別，其他的放後面
     private var orderedCategories: [String] {
@@ -817,56 +896,141 @@ private struct JarSpendPopover: View {
         return mine + categories.filter { book.jar(forCategory: $0) != kind }
     }
 
+    private var title: String {
+        switch mode {
+        case .spend: L("從\(kind.title)罐花一筆")
+        case .invest: L("記一筆投資")
+        case .move: L("從\(kind.title)罐拿錢出來")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(spends ? "從\(kind.title)罐花一筆" : "從\(kind.title)罐拿錢出來")
+            Text(title)
                 .font(Manga.title(15))
-                .foregroundStyle(kind.ink)
-            HStack(spacing: 6) {
-                TextField("金額", text: $amountText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 90)
-                    .onSubmit(commit)
-                    .onChange(of: amountText) { error = nil }
-                TextField(spends ? "買了什麼（可省略）" : "原因（可省略）", text: $note)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 170)
-                    .onSubmit(commit)
+                .foregroundStyle(.primary)
+            if kind == .invest {
+                Picker("", selection: $mode) {
+                    Text("記一筆投資").tag(Mode.invest)
+                    Text("挪到別的罐子").tag(Mode.move)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            if spends {
-                HStack {
-                    Picker("類別", selection: $category) {
-                        ForEach(orderedCategories, id: \.self) { c in
-                            let j = book.jar(forCategory: c)
-                            Text(j == kind ? c : "\(c)（從\(j.title)罐扣）").tag(c)
-                        }
-                    }
-                    .frame(width: 266)
-                }
-                Text("會寫一行到今天的日記，跟 /spend 一樣。")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            } else {
-                Picker("挪到", selection: $moveTo) {
-                    ForEach(JarKind.allCases.filter { $0 != kind }) { Text("\($0.title)罐").tag($0) }
-                }
-                .frame(width: 200)
-                Text(kind == .save ? "緊急時才動用；挪到必要罐就能拿去付帳。" : "投資的錢一入帳就算搬走了；要拿回來用就挪到別的罐子。")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+            switch mode {
+            case .invest: investFields
+            default: spendOrMoveFields
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(spends ? "記下" : "挪過去", action: commit).keyboardShortcut(.defaultAction)
+                Button(mode == .move ? "挪過去" : "記下", action: commit).keyboardShortcut(.defaultAction)
             }
+            if mode == .invest { investTargetSection }
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: 320)
         .onAppear {
+            mode = (kind == .need || kind == .fun) ? .spend : (kind == .invest ? .invest : .move)
             if category.isEmpty { category = orderedCategories.first ?? "" }
+            if let t = book.investMonthlyTarget { targetText = String(format: "%g", t) }
         }
+    }
+
+    @ViewBuilder
+    private var spendOrMoveFields: some View {
+        HStack(spacing: 6) {
+            amountField
+            TextField(mode == .spend ? "買了什麼（可省略）" : "原因（可省略）", text: $note)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(commit)
+        }
+        if mode == .spend {
+            Picker("類別", selection: $category) {
+                ForEach(orderedCategories, id: \.self) { c in
+                    let j = book.jar(forCategory: c)
+                    Text(j == kind ? c : "\(c)（從\(j.title)罐扣）").tag(c)
+                }
+            }
+            Text("會寫一行到今天的日記，跟 /spend 一樣。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else {
+            Picker("挪到", selection: $moveTo) {
+                ForEach(JarKind.allCases.filter { $0 != kind }) { Text("\($0.title)罐").tag($0) }
+            }
+            .frame(width: 200)
+            Text(kind == .save ? "緊急時才動用；挪到必要罐就能拿去付帳。" : "要拿回來用就挪到別的罐子。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var investFields: some View {
+        HStack(spacing: 6) {
+            TextField("標的（例：0050）", text: $assetName)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(commit)
+            let names = book.holdings().map(\.name)
+            if !names.isEmpty {
+                Menu {
+                    ForEach(names, id: \.self) { n in Button(n) { assetName = n } }
+                } label: { Image(systemName: "clock.arrow.circlepath") }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("以前投過的標的")
+            }
+        }
+        HStack(spacing: 6) {
+            amountField
+            DayTextField(date: $investDate)
+        }
+        TextField("備註（可省略）", text: $note)
+            .textFieldStyle(.roundedBorder)
+            .onSubmit(commit)
+        Text("只是紀錄：不會改投資罐的水位，用來算「本月已投」和「待投入」。")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+    }
+
+    private var investTargetSection: some View {
+        let now = Date.now
+        let done = book.invested(inMonthOf: now)
+        let target = book.investTarget(forMonthOf: now)
+        return VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            if let target {
+                Text("本月已投 \(JarsView.money(done)) / \(JarsView.money(target))")
+                    .font(.caption.monospacedDigit())
+            } else {
+                Text("本月已投 \(JarsView.money(done))").font(.caption.monospacedDigit())
+            }
+            HStack(spacing: 6) {
+                Text("每月目標").font(.caption)
+                TextField("跟著本月分到的錢", text: $targetText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 130)
+                Button("套用") {
+                    let v = Double(targetText.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces))
+                    onSetInvestTarget(v)
+                }
+                .font(.caption)
+            }
+            Text("空白＝每個月的目標就是那個月收入分到投資罐的錢。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var amountField: some View {
+        TextField("金額", text: $amountText)
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 90)
+            .onSubmit(commit)
+            .onChange(of: amountText) { error = nil }
     }
 
     private func commit() {
@@ -875,10 +1039,16 @@ private struct JarSpendPopover: View {
             error = L("先輸入一個正數金額")
             return
         }
-        if spends {
-            onSpend(amount, category.isEmpty ? nil : category, note)
-        } else {
-            onMove(moveTo, amount, note)
+        switch mode {
+        case .spend: onSpend(amount, category.isEmpty ? nil : category, note)
+        case .move: onMove(moveTo, amount, note)
+        case .invest:
+            let name = assetName.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else {
+                error = L("填一下投了什麼")
+                return
+            }
+            onInvest(name, amount, note, investDate)
         }
         dismiss()
     }
