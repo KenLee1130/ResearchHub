@@ -66,6 +66,62 @@ final class JarBookTests: XCTestCase {
         XCTAssertEqual(f.nextCharge(after: day(2027, 4, 1), calendar: calendar), day(2028, 3, 15))
     }
 
+    func testPaidThisMonthAutoAfterChargeDayAndEarlyMarkCountsBeforeIt() {
+        var f = JarFixed(name: "學貸", amount: 3_000, day: 10, start: day(2026, 11, 1))
+        // 12/2：還沒到 10 號 → 沒繳、不扣
+        XCTAssertEqual(f.isPaidThisMonth(day(2026, 12, 2), calendar: calendar), false)
+        XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 2), calendar: calendar), [])
+        XCTAssertEqual(f.nextCharge(after: day(2026, 12, 2), calendar: calendar), day(2026, 12, 10))
+        // 標「先繳了」→ 這一期提前算扣、下次跳到下個月
+        f.paidEarly = ["2026-12"]
+        XCTAssertEqual(f.isPaidThisMonth(day(2026, 12, 2), calendar: calendar), true)
+        XCTAssertFalse(f.isAutoPaidThisMonth(day(2026, 12, 2), calendar: calendar))
+        XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 2), calendar: calendar), [day(2026, 12, 10)])
+        XCTAssertEqual(f.nextCharge(after: day(2026, 12, 2), calendar: calendar), day(2027, 1, 10))
+        // 10 號當天與之後：自動算繳了，不會重複扣
+        XCTAssertTrue(f.isAutoPaidThisMonth(day(2026, 12, 10), calendar: calendar))
+        XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 31), calendar: calendar).count, 1)
+        // 每年一次的，別的月份不用繳
+        let yearly = JarFixed(name: "保險", amount: 9_600, day: 15, everyMonths: 12, start: day(2026, 3, 1))
+        XCTAssertNil(yearly.isPaidThisMonth(day(2026, 12, 2), calendar: calendar))
+    }
+
+    func testPaidEarlyIsWrittenOnlyWhenPresent() throws {
+        var book = JarBook(startedAt: day(2026, 12, 1))
+        book.fixed = [JarFixed(name: "A", amount: 1, day: 1, start: day(2026, 12, 1))]
+        var json = String(data: try XCTUnwrap(JarStore.encode(book)), encoding: .utf8)!
+        XCTAssertFalse(json.contains("paidEarly"))
+        book.fixed[0].paidEarly = ["2026-12"]
+        let data = try XCTUnwrap(JarStore.encode(book))
+        json = String(data: data, encoding: .utf8)!
+        XCTAssertTrue(json.contains("2026-12"))
+        XCTAssertEqual(JarStore.decode(data)?.fixed.first?.paidEarly, ["2026-12"])
+    }
+
+    // MARK: 記一筆花費
+
+    func testSpendLineRoundTripsThroughParser() {
+        let line = LedgerParser.line(amount: 120, category: "餐費", note: "午餐")
+        XCTAssertEqual(line, "- 午餐 @spend(120, 餐費)")
+        XCTAssertEqual(LedgerParser.line(amount: 80.5, category: nil, note: " "), "- @spend(80.5)")
+        let odd = LedgerParser.line(amount: 300, category: "書,雜(誌)", note: "")
+        let parsed = LedgerParser.entries(in: odd, day: day(2026, 12, 2))
+        XCTAssertEqual(parsed.count, 1)
+        XCTAssertEqual(parsed.first?.amount, 300)
+        XCTAssertEqual(parsed.first?.category, "書 雜（誌）")
+    }
+
+    func testAppendJournalLineKeepsExistingContentAndAddsPlainLine() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jar-append-\(UUID().uuidString)")
+        let url = dir.appendingPathComponent("2026/12/2026-12-02.md")
+        LibraryScan.appendJournalLine("- 午餐 @spend(120, 餐費)", existingContent: "", to: url)
+        LibraryScan.appendJournalLine("- 咖啡 @spend(60, 餐費)",
+                                      existingContent: try String(contentsOf: url, encoding: .utf8), to: url)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "- 午餐 @spend(120, 餐費)\n- 咖啡 @spend(60, 餐費)\n")
+        LibraryScan.appendJournalLine("- 書 @spend(450, 書籍)", existingContent: "# 今天\n沒有換行結尾", to: url)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "# 今天\n沒有換行結尾\n- 書 @spend(450, 書籍)\n")
+    }
+
     // MARK: 餘額
 
     func testBalancesCombineOpeningIncomesFixedSpendsGoalsAndMoves() {

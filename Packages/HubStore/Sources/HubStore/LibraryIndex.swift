@@ -385,6 +385,16 @@ public nonisolated enum LibraryScan {
         try? content.write(to: url, atomically: true, encoding: .utf8)
     }
 
+    /// 在日記最後接一行原樣的文字（不加 `- [ ]`；記帳頁記花費用）
+    public static func appendJournalLine(_ line: String, existingContent: String, to url: URL) {
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var content = existingContent
+        if !content.isEmpty && !content.hasSuffix("\n") { content += "\n" }
+        content += line + "\n"
+        try? content.write(to: url, atomically: true, encoding: .utf8)
+    }
+
     // MARK: 首頁
 
     /// 首頁需要的全部資料，一次在背景算好。

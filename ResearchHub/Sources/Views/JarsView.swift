@@ -8,6 +8,7 @@ import HubCore
 /// 資料在 `.hub/jars.json`（JarStore）；支出沿用日記的 `@spend`，依類別從罐子扣。
 struct JarsView: View {
     @Environment(FileSystemStore.self) private var store
+    @Environment(GeneralTodoStore.self) private var generalStore
     private var jars: JarStore { AppContainer.shared.jars }
     /// 截圖測試用：不包 ScrollView（ImageRenderer 畫不出捲動內容）
     var scrolls = true
@@ -24,6 +25,9 @@ struct JarsView: View {
     @State private var sfxVisible = false
     @State private var editingFixed: JarFixed?
     @State private var showRatios = false
+    @State private var showOpening = false
+    /// 點了哪個罐子（開「花一筆／拿出來」的小視窗）
+    @State private var spendingJar: JarKind?
     @FocusState private var amountFocused: Bool
 
     var body: some View {
@@ -138,6 +142,13 @@ struct JarsView: View {
                             .popover(isPresented: $showRatios, arrowEdge: .bottom) {
                                 RatiosEditor(ratios: book.ratios) { jars.setRatios($0) }
                             }
+                            Button("起始金額") { showOpening = true }
+                                .font(.caption)
+                                .buttonStyle(.link)
+                                .help("開始用罐子時各罐已經有的錢")
+                                .popover(isPresented: $showOpening, arrowEdge: .bottom) {
+                                    OpeningEditor(opening: book.opening) { jars.setOpening($0) }
+                                }
                         }
                         if let inputError {
                             Text(inputError).font(.caption).foregroundStyle(.red)
@@ -198,11 +209,28 @@ struct JarsView: View {
                     .overlay(Rectangle().strokeBorder(Manga.ink, lineWidth: 1.2))
                     .contentTransition(.numericText())
                     .animation(.easeOut(duration: 0.5), value: balance)
-                JarGraphic(kind: kind, level: level,
-                           dropToken: receives ? dropToken : 0,
-                           dropDelay: Double(index) * 0.14)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
+                Button {
+                    spendingJar = kind
+                } label: {
+                    JarGraphic(kind: kind, level: level,
+                               dropToken: receives ? dropToken : 0,
+                               dropDelay: Double(index) * 0.14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 6)
+                .help(kind == .need || kind == .fun ? "點罐子記一筆花費" : "點罐子把錢挪到別的罐子")
+                .popover(isPresented: Binding(get: { spendingJar == kind },
+                                              set: { if !$0 { spendingJar = nil } }),
+                         arrowEdge: .bottom) {
+                    JarSpendPopover(kind: kind, book: book, categories: generalStore.ledgerCategories.categories) { amount, category, note in
+                        store.appendJournalLine(LedgerParser.line(amount: amount, category: category, note: note), on: .now)
+                        reloadSpends()
+                    } onMove: { to, amount, note in
+                        jars.addMove(from: kind, to: to, amount: amount, note: note)
+                    }
+                }
                 Spacer(minLength: 0)
                 jarDetail(kind, book: book, balance: balance, target: target, now: now)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -291,7 +319,10 @@ struct JarsView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 2) {
-                            ForEach(book.fixed) { f in fixedRow(f, now: now) }
+                            // 這個月還沒繳的排前面，繳了的（劃掉）沉到下面
+                            ForEach(book.fixed.sorted { ($0.isPaidThisMonth(now) == true ? 1 : 0) < ($1.isPaidThisMonth(now) == true ? 1 : 0) }) { f in
+                                fixedRow(f, now: now)
+                            }
                         }
                     }
                 }
@@ -302,32 +333,58 @@ struct JarsView: View {
 
     private func fixedRow(_ f: JarFixed, now: Date) -> some View {
         let active = f.isActive(on: now)
-        return Button {
-            editingFixed = f
-        } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(f.name.isEmpty ? L("（沒有名稱）") : f.name)
-                        .font(.callout)
-                        .foregroundStyle(active ? .primary : .tertiary)
-                        .lineLimit(1)
-                    Text(Self.fixedSchedule(f, now: now))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        let paid = f.isPaidThisMonth(now)        // nil = 這個月不用繳
+        let auto = f.isAutoPaidThisMonth(now)    // 扣款日已過：自動算繳了
+        let struck = paid == true
+        return HStack(spacing: 8) {
+            if let paid {
+                Button {
+                    jars.togglePaidEarly(f.id, month: now)
+                } label: {
+                    Image(systemName: paid ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15))
+                        .foregroundStyle(paid ? AnyShapeStyle(JarKind.need.deep) : AnyShapeStyle(.secondary))
                 }
-                Spacer()
-                Text(Self.money(f.amount))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(active ? .primary : .tertiary)
+                .buttonStyle(.plain)
+                .disabled(auto)
+                .help(auto ? "扣款日已過，這個月自動算已繳"
+                           : (paid ? "取消「這個月已先繳」" : "這個月已經先繳了（從必要罐扣）"))
+            } else {
+                Image(systemName: "circle.dashed")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.quaternary)
+                    .help("這個月不用繳")
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            Button {
+                editingFixed = f
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(f.name.isEmpty ? L("（沒有名稱）") : f.name)
+                            .font(.callout)
+                            .strikethrough(struck)
+                            .foregroundStyle(active && !struck ? .primary : .tertiary)
+                            .lineLimit(1)
+                        Text(Self.fixedSchedule(f, now: now))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Text(Self.money(f.amount))
+                        .font(.callout.monospacedDigit())
+                        .strikethrough(struck)
+                        .foregroundStyle(active && !struck ? .primary : .tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("點一下編輯")
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
         .modifier(HoverRow())
-        .help("點一下編輯")
+        .animation(.easeOut(duration: 0.2), value: struck)
     }
 
     static func fixedSchedule(_ f: JarFixed, now: Date) -> String {
@@ -340,6 +397,7 @@ struct JarsView: View {
         default: parts.append(L("每 \(f.everyMonths) 個月的 \(f.day) 號"))
         }
         if f.jar != .need { parts.append(L("從\(f.jar.title)罐")) }
+        if f.isPaidThisMonth(now) == true { parts.append(L("本月已繳")) }
         if let end = f.end {
             parts.append(f.isActive(on: now) ? L("到 \(PlanTimeInput.dayText(end))") : L("已到期"))
         } else if let next = f.nextCharge(after: now) {
@@ -732,6 +790,143 @@ private struct FixedEditorSheet: View {
         }
         .padding(20)
         .frame(width: 420)
+    }
+}
+
+// MARK: - 點罐子：花一筆（必要、玩樂）／挪出去（投資、儲蓄）
+
+private struct JarSpendPopover: View {
+    let kind: JarKind
+    let book: JarBook
+    let categories: [String]
+    let onSpend: (Double, String?, String) -> Void
+    let onMove: (JarKind, Double, String) -> Void
+
+    @State private var amountText = ""
+    @State private var note = ""
+    @State private var category = ""
+    @State private var moveTo: JarKind = .need
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+
+    private var spends: Bool { kind == .need || kind == .fun }
+
+    /// 先列從這個罐子扣的類別，其他的放後面
+    private var orderedCategories: [String] {
+        let mine = categories.filter { book.jar(forCategory: $0) == kind }
+        return mine + categories.filter { book.jar(forCategory: $0) != kind }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(spends ? "從\(kind.title)罐花一筆" : "從\(kind.title)罐拿錢出來")
+                .font(Manga.title(15))
+                .foregroundStyle(kind.ink)
+            HStack(spacing: 6) {
+                TextField("金額", text: $amountText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 90)
+                    .onSubmit(commit)
+                    .onChange(of: amountText) { error = nil }
+                TextField(spends ? "買了什麼（可省略）" : "原因（可省略）", text: $note)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 170)
+                    .onSubmit(commit)
+            }
+            if spends {
+                HStack {
+                    Picker("類別", selection: $category) {
+                        ForEach(orderedCategories, id: \.self) { c in
+                            let j = book.jar(forCategory: c)
+                            Text(j == kind ? c : "\(c)（從\(j.title)罐扣）").tag(c)
+                        }
+                    }
+                    .frame(width: 266)
+                }
+                Text("會寫一行到今天的日記，跟 /spend 一樣。")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            } else {
+                Picker("挪到", selection: $moveTo) {
+                    ForEach(JarKind.allCases.filter { $0 != kind }) { Text("\($0.title)罐").tag($0) }
+                }
+                .frame(width: 200)
+                Text(kind == .save ? "緊急時才動用；挪到必要罐就能拿去付帳。" : "投資的錢一入帳就算搬走了；要拿回來用就挪到別的罐子。")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(spends ? "記下" : "挪過去", action: commit).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .onAppear {
+            if category.isEmpty { category = orderedCategories.first ?? "" }
+        }
+    }
+
+    private func commit() {
+        let v = Double(amountText.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces))
+        guard let amount = v, amount > 0 else {
+            error = L("先輸入一個正數金額")
+            return
+        }
+        if spends {
+            onSpend(amount, category.isEmpty ? nil : category, note)
+        } else {
+            onMove(moveTo, amount, note)
+        }
+        dismiss()
+    }
+}
+
+// MARK: - 起始金額
+
+private struct OpeningEditor: View {
+    @State private var values: [JarKind: String]
+    let onSave: ([JarKind: Double]) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    init(opening: [JarKind: Double], onSave: @escaping ([JarKind: Double]) -> Void) {
+        var v: [JarKind: String] = [:]
+        for k in JarKind.allCases { if let x = opening[k], x != 0 { v[k] = String(format: "%g", x) } }
+        _values = State(initialValue: v)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("開始用罐子時各罐已經有的錢").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                ForEach(JarKind.allCases) { k in
+                    GridRow {
+                        Text(k.title).foregroundStyle(k.ink)
+                        TextField("0", text: Binding(get: { values[k] ?? "" }, set: { values[k] = $0 }))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 110)
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("套用") {
+                    onSave(values.compactMapValues {
+                        Double($0.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces))
+                    }.filter { $0.value != 0 })
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            Text("不是收入、不會照比例分；直接加在那個罐子上。")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(14)
+        .frame(width: 240)
     }
 }
 

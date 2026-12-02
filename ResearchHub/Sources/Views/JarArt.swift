@@ -236,6 +236,8 @@ struct JarGraphic: View {
     @State private var coinOpacity: Double = 0
     @State private var bob: CGFloat = 0
     @State private var shownLevel: Double = 0
+    /// 金幣正在掉：這時水位等金幣落地才動
+    @State private var dropping = false
 
     private var lidHeight: CGFloat { size.height * 0.11 }
     private var bodySize: CGSize { CGSize(width: size.width, height: size.height - lidHeight + 2) }
@@ -247,8 +249,8 @@ struct JarGraphic: View {
             // 地上的影子
             Ellipse()
                 .fill(kind.deep.opacity(0.25))
-                .frame(width: bw * 1.1, height: 10)
-                .offset(y: size.height - 5)
+                .frame(width: bw * 1.1, height: 9)
+                .offset(y: size.height - 1)   // 整個在罐底下面：不能透過玻璃看到，空罐才不會像還剩一點
 
             // 罐身
             ZStack(alignment: .bottom) {
@@ -300,7 +302,7 @@ struct JarGraphic: View {
         .offset(y: bob)
         .onAppear { shownLevel = level }
         .onChange(of: level) { _, new in
-            if dropToken == 0 { withAnimation(.easeInOut(duration: 0.8)) { shownLevel = new } }
+            if !dropping { withAnimation(.easeInOut(duration: 0.8)) { shownLevel = new } }
         }
         .onChange(of: dropToken) { _, _ in dropCoin() }
         .accessibilityElement(children: .ignore)
@@ -311,12 +313,14 @@ struct JarGraphic: View {
         let landing = lidHeight + bodySize.height * (1 - 0.06 - 0.82 * min(max(level, 0), 1)) - 4
         coinOffset = -120
         coinOpacity = 0
+        dropping = true
         DispatchQueue.main.asyncAfter(deadline: .now() + dropDelay) {
             withAnimation(.easeIn(duration: 0.12)) { coinOpacity = 1 }
             withAnimation(.timingCurve(0.5, 0, 0.8, 0.6, duration: 0.65)) { coinOffset = landing }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.62) {
                 withAnimation(.easeOut(duration: 0.15)) { coinOpacity = 0 }
                 withAnimation(.easeInOut(duration: 1.0)) { shownLevel = level }
+                dropping = false
                 withAnimation(.spring(response: 0.25, dampingFraction: 0.4)) { bob = -3 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { bob = 0 }

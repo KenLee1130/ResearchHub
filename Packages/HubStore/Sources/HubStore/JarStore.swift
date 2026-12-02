@@ -90,6 +90,16 @@ public final class JarStore {
         }
     }
 
+    /// 這個月那一期「先繳了」切換（扣款日還沒到時用）
+    public func togglePaidEarly(_ id: UUID, month: Date) {
+        let key = JarFixed.periodKey(month)
+        mutate { book in
+            guard let i = book.fixed.firstIndex(where: { $0.id == id }) else { return }
+            if let j = book.fixed[i].paidEarly.firstIndex(of: key) { book.fixed[i].paidEarly.remove(at: j) }
+            else { book.fixed[i].paidEarly.append(key) }
+        }
+    }
+
     public func deleteFixed(_ id: UUID) { mutate { $0.fixed.removeAll { $0.id == id } } }
 
     public func upsertGoal(_ goal: JarGoal) {

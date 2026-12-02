@@ -130,14 +130,30 @@ public nonisolated struct JarFixed: Codable, Hashable, Sendable, Identifiable {
     /// 到期日（含當天，之後不再扣）；nil = 沒有到期
     public var end: Date?
     public var jar: JarKind
+    /// 扣款日還沒到就先繳了的月份（`yyyy-MM`）：那一期提前算已扣
+    public var paidEarly: [String]
 
     public init(id: UUID = UUID(), name: String, amount: Double, day: Int, everyMonths: Int = 1,
-                start: Date, end: Date? = nil, jar: JarKind = .need) {
+                start: Date, end: Date? = nil, jar: JarKind = .need, paidEarly: [String] = []) {
         self.id = id; self.name = name; self.amount = amount; self.day = day
         self.everyMonths = everyMonths; self.start = start; self.end = end; self.jar = jar
+        self.paidEarly = paidEarly
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, amount, day, everyMonths, start, end, jar }
+    private enum CodingKeys: String, CodingKey { case id, name, amount, day, everyMonths, start, end, jar, paidEarly }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(amount, forKey: .amount)
+        try c.encode(day, forKey: .day)
+        try c.encode(everyMonths, forKey: .everyMonths)
+        try c.encode(start, forKey: .start)
+        try c.encodeIfPresent(end, forKey: .end)
+        try c.encode(jar.rawValue, forKey: .jar)
+        if !paidEarly.isEmpty { try c.encode(paidEarly, forKey: .paidEarly) }
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -149,20 +165,23 @@ public nonisolated struct JarFixed: Codable, Hashable, Sendable, Identifiable {
         start = try c.decodeIfPresent(Date.self, forKey: .start) ?? .distantPast
         end = try c.decodeIfPresent(Date.self, forKey: .end)
         jar = (try c.decodeIfPresent(String.self, forKey: .jar)).flatMap(JarKind.init(name:)) ?? .need
+        paidEarly = try c.decodeIfPresent([String].self, forKey: .paidEarly) ?? []
     }
 
-    /// 某段時間內的扣款日（含頭尾）
+    /// 某段時間內已經扣的款（含頭尾）。扣款日還沒到、但那個月標了「先繳了」的也算。
     public func charges(from: Date, through: Date, calendar: Calendar = .current) -> [Date] {
         let first = calendar.startOfDay(for: max(from, start))
-        var last = calendar.startOfDay(for: through)
-        if let end { last = min(last, calendar.startOfDay(for: end)) }
+        let throughDay = calendar.startOfDay(for: through)
+        let endDay = end.map { calendar.startOfDay(for: $0) }
+        let last = min(throughDay, endDay ?? throughDay)
         guard first <= last else { return [] }
         var result: [Date] = []
         // 從 start 那個月開始，每 everyMonths 個月一次
         var month = calendar.startOfMonth(for: start)
         while month <= last {
-            if let date = Self.clampedDay(day, in: month, calendar: calendar), date >= first, date <= last,
-               date >= calendar.startOfDay(for: start) {
+            if let date = Self.clampedDay(day, in: month, calendar: calendar), date >= first,
+               endDay.map({ date <= $0 }) ?? true,
+               date <= throughDay || paidEarly.contains(Self.periodKey(date, calendar: calendar)) {
                 result.append(date)
             }
             guard let next = calendar.date(byAdding: .month, value: everyMonths, to: month) else { break }
@@ -171,10 +190,41 @@ public nonisolated struct JarFixed: Codable, Hashable, Sendable, Identifiable {
         return result
     }
 
-    /// 下一次扣款日（含今天）；已到期就 nil
+    /// 下一次還沒扣的款：今天以後、而且那個月沒有標「先繳了」；已到期就 nil
     public func nextCharge(after now: Date, calendar: Calendar = .current) -> Date? {
-        let horizon = calendar.date(byAdding: .month, value: everyMonths + 1, to: now) ?? now
-        return charges(from: now, through: horizon, calendar: calendar).first
+        let today = calendar.startOfDay(for: now)
+        let horizon = calendar.date(byAdding: .month, value: everyMonths * 2 + 1, to: now) ?? now
+        var unpaid = self
+        unpaid.paidEarly = []
+        return unpaid.charges(from: now, through: horizon, calendar: calendar).first {
+            $0 > today && !paidEarly.contains(Self.periodKey($0, calendar: calendar))
+        }
+    }
+
+    /// 這個月的扣款日（這個月不用繳就 nil，例如每年一次的其他月份、還沒開始或已到期）
+    public func chargeThisMonth(_ now: Date, calendar: Calendar = .current) -> Date? {
+        let monthStart = calendar.startOfMonth(for: now)
+        guard let monthEnd = calendar.date(byAdding: DateComponents(month: 1, day: -1), to: monthStart) else { return nil }
+        var all = self
+        all.paidEarly = []
+        return all.charges(from: monthStart, through: monthEnd, calendar: calendar).first
+    }
+
+    /// 這個月那一期繳了沒（扣款日已過，或標了先繳）；這個月不用繳 = nil
+    public func isPaidThisMonth(_ now: Date, calendar: Calendar = .current) -> Bool? {
+        guard let date = chargeThisMonth(now, calendar: calendar) else { return nil }
+        return date <= calendar.startOfDay(for: now) || paidEarly.contains(Self.periodKey(date, calendar: calendar))
+    }
+
+    /// 扣款日已經過了（自動算已扣，不能取消）
+    public func isAutoPaidThisMonth(_ now: Date, calendar: Calendar = .current) -> Bool {
+        guard let date = chargeThisMonth(now, calendar: calendar) else { return false }
+        return date <= calendar.startOfDay(for: now)
+    }
+
+    public static func periodKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
     }
 
     /// 換算成每月金額（每年一次的 → ÷12）

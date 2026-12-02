@@ -56,6 +56,18 @@ public nonisolated enum LedgerParser {
             in: text, range: NSRange(location: 0, length: ns.length), withTemplate: "")
     }
 
+    /// 一筆花費寫成日記的一行：`- 午餐 @spend(120, 餐費)`（說明、類別可省略；金額不帶千分位）
+    public static func line(amount: Double, category: String?, note: String) -> String {
+        let a = amount.rounded() == amount ? String(Int(amount)) : String(amount)
+        // 類別裡的逗號、括號會讓標記讀不回來
+        let c = category?.replacingOccurrences(of: ",", with: " ")
+            .replacingOccurrences(of: "(", with: "（").replacingOccurrences(of: ")", with: "）")
+            .trimmingCharacters(in: .whitespaces)
+        let marker = (c?.isEmpty == false) ? "@spend(\(a), \(c!))" : "@spend(\(a))"
+        let n = note.trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? "- \(marker)" : "- \(n) \(marker)"
+    }
+
     /// 整份日記 → 記帳條目
     public static func entries(in content: String, day: Date) -> [LedgerEntry] {
         var result: [LedgerEntry] = []
