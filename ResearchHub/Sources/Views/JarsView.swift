@@ -28,6 +28,8 @@ struct JarsView: View {
     @State private var showOpening = false
     /// 點了哪個罐子（開「花一筆／拿出來」的小視窗）
     @State private var spendingJar: JarKind?
+    /// 點了哪個罐子上方的金額（開「現在有多少錢／階段目標」）
+    @State private var editingJar: JarKind?
     /// 下方紀錄格看收入還是投資
     @AppStorage("jars.records") private var recordsTab = "income"
     @FocusState private var amountFocused: Bool
@@ -202,15 +204,31 @@ struct JarsView: View {
         let receives = lastOnly == nil || lastOnly == kind
         return MangaPanel(tint: kind.light) {
             VStack(spacing: 10) {
-                Text(verbatim: "\(pct)%　\(Self.money(balance))")
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(balance < 0 ? .red : .primary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                    .background(Manga.paper)
-                    .overlay(Rectangle().strokeBorder(Manga.ink, lineWidth: 1.2))
-                    .contentTransition(.numericText())
-                    .animation(.easeOut(duration: 0.5), value: balance)
+                Button {
+                    editingJar = kind
+                } label: {
+                    Text(verbatim: "\(pct)%　\(Self.money(balance))")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(balance < 0 ? .red : .primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(Manga.paper)
+                        .overlay(Rectangle().strokeBorder(Manga.ink, lineWidth: 1.2))
+                        .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.5), value: balance)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("點一下直接輸入罐子裡現在有多少錢、設階段目標")
+                .popover(isPresented: Binding(get: { editingJar == kind },
+                                              set: { if !$0 { editingJar = nil } }),
+                         arrowEdge: .bottom) {
+                    JarAmountEditor(kind: kind, balance: balance, stages: book.stages(for: kind)) { value in
+                        jars.setBalance(kind, to: value, current: balance)
+                    } onSetStages: { stages in
+                        jars.setStages(kind, stages)
+                    }
+                }
                 Button {
                     spendingJar = kind
                 } label: {
@@ -254,6 +272,7 @@ struct JarsView: View {
 
     @ViewBuilder
     private func jarDetail(_ kind: JarKind, book: JarBook, balance: Double, target: Double, now: Date) -> some View {
+        let stages = kind == .fun ? nil : book.stageProgress(for: kind, balance: balance)
         VStack(alignment: .leading, spacing: 3) {
             switch kind {
             case .need:
@@ -266,11 +285,14 @@ struct JarsView: View {
                     .font(.caption)
                     .buttonStyle(.link)
                     .help("願望進度會跟著倒退")
-                } else if monthly > 0, let months = book.monthsCovered(balance: balance, on: now) {
-                    detailLine("固定支出每月 \(Self.money(monthly))")
-                    detailLine("還撐得了 \(String(format: "%.1f", months)) 個月", strong: months < 1)
                 } else {
-                    detailLine("還沒有固定支出")
+                    if monthly > 0, let months = book.monthsCovered(balance: balance, on: now) {
+                        if stages == nil { detailLine("固定支出每月 \(Self.money(monthly))") }
+                        detailLine("還撐得了 \(String(format: "%.1f", months)) 個月", strong: months < 1)
+                    } else if stages == nil {
+                        detailLine("還沒有固定支出")
+                    }
+                    if let stages { stageLines(stages, color: kind.fill) }
                 }
             case .invest:
                 let done = book.invested(inMonthOf: now)
@@ -281,9 +303,14 @@ struct JarsView: View {
                     detailLine("本月已投 \(Self.money(done))")
                 }
                 detailLine("待投入 \(Self.money(balance - book.investedTotal(asOf: now)))")
+                if let stages { stageLines(stages, color: kind.fill, compact: true) }
             case .save:
-                detailLine("緊急預備金目標 \(Self.money(target))")
-                detailLine("已達成 \(Int((max(balance, 0) / max(target, 1) * 100).rounded()))%")
+                if let stages {
+                    stageLines(stages, color: kind.fill)
+                } else {
+                    detailLine("緊急預備金目標 \(Self.money(target))")
+                    detailLine("已達成 \(Int((max(balance, 0) / max(target, 1) * 100).rounded()))%")
+                }
             case .fun:
                 if let first = book.goalProgress(funBalance: balance).first {
                     detailLine("存給：\(first.goal.name)")
@@ -293,6 +320,22 @@ struct JarsView: View {
                 }
             }
         }
+    }
+
+    /// 階段目標：第幾階、還差多少、一條標了各階的進度條
+    @ViewBuilder
+    private func stageLines(_ p: JarBook.StageProgress, color: Color, compact: Bool = false) -> some View {
+        if let next = p.next {
+            if compact {
+                detailLine("第 \(p.reached + 1)/\(p.stages.count) 階 \(Self.money(next))，還差 \(Self.money(p.remaining))")
+            } else {
+                detailLine("第 \(p.reached + 1)/\(p.stages.count) 階目標 \(Self.money(next))")
+                detailLine("還差 \(Self.money(p.remaining))")
+            }
+        } else {
+            detailLine("\(p.stages.count) 階目標全部達成！")
+        }
+        StageBar(stages: p.stages, balance: p.balance, color: color)
     }
 
     private func detailLine(_ text: LocalizedStringKey, strong: Bool = false) -> some View {
@@ -1051,6 +1094,132 @@ private struct JarSpendPopover: View {
             onInvest(name, amount, note, investDate)
         }
         dismiss()
+    }
+}
+
+// MARK: - 罐子金額與階段目標
+
+/// 點罐子上方的金額：直接輸入現在有多少（差額記在起始金額）、設階段目標
+private struct JarAmountEditor: View {
+    let kind: JarKind
+    let balance: Double
+    let onSetBalance: (Double) -> Void
+    let onSetStages: ([Double]) -> Void
+    private let originalStages: [Double]
+    @State private var amountText: String
+    @State private var stageTexts: [String]
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+
+    init(kind: JarKind, balance: Double, stages: [Double],
+         onSetBalance: @escaping (Double) -> Void, onSetStages: @escaping ([Double]) -> Void) {
+        self.kind = kind
+        self.balance = balance
+        self.onSetBalance = onSetBalance
+        self.onSetStages = onSetStages
+        originalStages = stages
+        _amountText = State(initialValue: Self.text(balance))
+        _stageTexts = State(initialValue: stages.isEmpty && kind != .fun ? [""] : stages.map(Self.text))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: kind.title).font(Manga.title(18)).foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("現在有多少錢").font(.subheadline.weight(.semibold))
+                TextField("0", text: $amountText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospacedDigit())
+                    .frame(width: 150)
+                Text("差額記在起始金額上，不算收入、不照比例分。")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            Divider()
+            if kind == .fun {
+                Text("玩樂罐的目標就是「願望」清單，照順序一個一個存。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("階段目標").font(.subheadline.weight(.semibold))
+                    ForEach(stageTexts.indices, id: \.self) { i in
+                        HStack(spacing: 6) {
+                            Text("第 \(i + 1) 階").font(.caption).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
+                            TextField("金額", text: $stageTexts[i])
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospacedDigit())
+                                .frame(width: 120)
+                            Button {
+                                stageTexts.remove(at: i)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("刪掉這一階")
+                        }
+                    }
+                    Button {
+                        stageTexts.append("")
+                    } label: {
+                        Label("加一階", systemImage: "plus")
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    Text("會自動由小到大排；罐子水位畫到下一階。都不填＝\(builtIn)。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let error {
+                Text(verbatim: error).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("儲存") { save() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(14)
+        .frame(width: 260)
+    }
+
+    private var builtIn: String {
+        switch kind {
+        case .need: L("3 個月固定支出")
+        case .save: L("6 個月固定支出")
+        case .invest: L("1 萬、3 萬、5 萬、10 萬…一路往上")
+        case .fun: ""
+        }
+    }
+
+    private func save() {
+        guard let value = Self.parse(amountText) else {
+            error = L("金額看不懂")
+            return
+        }
+        var stages: [Double] = []
+        for t in stageTexts where !t.trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let v = Self.parse(t), v > 0 else {
+                error = L("階段目標要是大於 0 的數字")
+                return
+            }
+            stages.append(v)
+        }
+        if abs(value - balance) >= 0.005 { onSetBalance(value) }
+        if kind != .fun, Array(Set(stages)).sorted() != originalStages { onSetStages(stages) }
+        dismiss()
+    }
+
+    static func parse(_ text: String) -> Double? {
+        Double(text.replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "NT$", with: "")
+            .trimmingCharacters(in: .whitespaces))
+    }
+
+    static func text(_ v: Double) -> String {
+        v == v.rounded() ? String(format: "%.0f", v) : String(format: "%.2f", v)
     }
 }
 

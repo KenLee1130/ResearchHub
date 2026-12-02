@@ -241,8 +241,36 @@ final class JarBookTests: XCTestCase {
         XCTAssertEqual(book.target(for: .save, balance: 0, on: day(2027, 1, 1), calendar: calendar), 48_000)
         XCTAssertEqual(book.target(for: .invest, balance: 12_000, on: day(2027, 1, 1), calendar: calendar), 30_000)
         XCTAssertEqual(JarBook.nextMilestone(after: 1_000_000), 2_000_000)
-        book.targets = [.save: 100_000]
+        book.targets = [.save: [100_000]]
         XCTAssertEqual(book.target(for: .save, balance: 0, on: day(2027, 1, 1), calendar: calendar), 100_000)
+    }
+
+    func testStagedTargetsFillToTheNextStage() throws {
+        var book = JarBook(startedAt: day(2027, 1, 1))
+        book.targets = [.save: [100_000, 30_000, 50_000, 30_000, -1]]
+        XCTAssertEqual(book.stages(for: .save), [30_000, 50_000, 100_000])
+        let p = try XCTUnwrap(book.stageProgress(for: .save, balance: 40_000))
+        XCTAssertEqual(p.reached, 1)
+        XCTAssertEqual(p.next, 50_000)
+        XCTAssertEqual(p.remaining, 10_000)
+        XCTAssertEqual(book.target(for: .save, balance: 40_000, on: day(2027, 1, 1), calendar: calendar), 50_000)
+        XCTAssertEqual(book.target(for: .save, balance: 50_000, on: day(2027, 1, 1), calendar: calendar), 100_000)
+        // 全部達成：水位以最後一階為滿
+        let done = try XCTUnwrap(book.stageProgress(for: .save, balance: 120_000))
+        XCTAssertTrue(done.allReached)
+        XCTAssertEqual(book.target(for: .save, balance: 120_000, on: day(2027, 1, 1), calendar: calendar), 100_000)
+        XCTAssertNil(book.stageProgress(for: .need, balance: 0))
+    }
+
+    func testStagesRoundTripAndHandWrittenSingleNumber() throws {
+        var book = JarBook(startedAt: day(2027, 1, 1))
+        book.targets = [.save: [30_000, 50_000], .invest: [100_000]]
+        let data = try XCTUnwrap(JarStore.encode(book))
+        XCTAssertEqual(JarStore.decode(data), book)
+        let json = #"{ "startedAt": "2027-01-01", "targets": { "儲蓄": 80000, "invest": [10000, 30000] } }"#
+        let hand = try XCTUnwrap(JarStore.decode(Data(json.utf8)))
+        XCTAssertEqual(hand.stages(for: .save), [80_000])
+        XCTAssertEqual(hand.stages(for: .invest), [10_000, 30_000])
     }
 
     // MARK: jars.json

@@ -364,14 +364,15 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
     public var investMonthlyTarget: Double?
     /// 日記 @spend 類別 → 從哪個罐子扣；沒列的類別從必要罐扣
     public var categoryJars: [String: JarKind]
-    /// 各罐的「滿」是多少（畫水位用）；沒寫就用 `defaultTarget`
-    public var targets: [JarKind: Double]
+    /// 各罐的階段目標（由小到大，例如儲蓄 3 萬 → 5 萬 → 10 萬）；水位畫到「下一階」。
+    /// 沒寫就用內建的（見 `target(for:)`）。JSON 可寫單一數字或陣列。
+    public var targets: [JarKind: [Double]]
 
     public init(startedAt: Date, ratios: JarRatios = .default, opening: [JarKind: Double] = [:],
                 incomes: [JarIncome] = [], fixed: [JarFixed] = [], goals: [JarGoal] = [],
                 moves: [JarMove] = [], investments: [JarInvestment] = [], investMonthlyTarget: Double? = nil,
                 categoryJars: [String: JarKind] = JarBook.defaultCategoryJars,
-                targets: [JarKind: Double] = [:]) {
+                targets: [JarKind: [Double]] = [:]) {
         self.startedAt = startedAt; self.ratios = ratios; self.opening = opening
         self.incomes = incomes; self.fixed = fixed; self.goals = goals; self.moves = moves
         self.categoryJars = categoryJars; self.targets = targets
@@ -441,10 +442,32 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         }
     }
 
-    /// 水位的「滿」：有寫 targets 用它；否則必要 = 3 個月固定支出、儲蓄 = 6 個月、
-    /// 玩樂 = 第一個願望、投資 = 下一個里程碑
+    /// 那個罐子的階段目標（去掉 ≤ 0、重複，由小到大）
+    public func stages(for k: JarKind) -> [Double] {
+        Array(Set((targets[k] ?? []).filter { $0 > 0 })).sorted()
+    }
+
+    /// 階段目標進度：過了幾階、下一階是多少、離下一階還差多少
+    public struct StageProgress: Hashable, Sendable {
+        public let stages: [Double]
+        public let balance: Double
+        /// 已經達到幾階
+        public var reached: Int { stages.filter { balance >= $0 }.count }
+        /// 下一階（全部達成 = nil）
+        public var next: Double? { stages.first { balance < $0 } }
+        public var allReached: Bool { next == nil }
+        public var remaining: Double { next.map { max($0 - balance, 0) } ?? 0 }
+    }
+
+    public func stageProgress(for k: JarKind, balance: Double) -> StageProgress? {
+        let s = stages(for: k)
+        return s.isEmpty ? nil : StageProgress(stages: s, balance: balance)
+    }
+
+    /// 水位的「滿」：有階段目標就是下一階（全達成＝最後一階）；否則必要 = 3 個月固定支出、
+    /// 儲蓄 = 6 個月、玩樂 = 第一個願望、投資 = 下一個里程碑
     public func target(for k: JarKind, balance: Double, on date: Date, calendar: Calendar = .current) -> Double {
-        if let t = targets[k], t > 0 { return t }
+        if let p = stageProgress(for: k, balance: balance) { return p.next ?? p.stages.last ?? 0 }
         let monthly = monthlyFixed(on: date, calendar: calendar)
         switch k {
         case .need: return max(monthly * 3, 10_000)
@@ -534,7 +557,11 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         } else {
             categoryJars = Self.defaultCategoryJars
         }
-        targets = Self.decodeJarMap(try c.decodeIfPresent([String: Double].self, forKey: .targets) ?? [:])
+        var stages: [JarKind: [Double]] = [:]
+        for (key, value) in (try? c.decodeIfPresent([String: OneOrMany].self, forKey: .targets)) ?? [:] {
+            if let k = JarKind(name: key) { stages[k, default: []] += value.values }
+        }
+        targets = stages.filter { !$0.value.isEmpty }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -549,7 +576,10 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         if !investments.isEmpty { try c.encode(investments, forKey: .investments) }
         try c.encodeIfPresent(investMonthlyTarget, forKey: .investMonthlyTarget)
         try c.encode(categoryJars.mapValues(\.rawValue), forKey: .categoryJars)
-        if !targets.isEmpty { try c.encode(Self.encodeJarMap(targets), forKey: .targets) }
+        let stages = targets.filter { !$0.value.isEmpty }
+        if !stages.isEmpty {
+            try c.encode(Dictionary(uniqueKeysWithValues: stages.map { ($0.key.rawValue, $0.value) }), forKey: .targets)
+        }
     }
 
     static func decodeJarMap(_ raw: [String: Double]) -> [JarKind: Double] {
@@ -560,6 +590,16 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
 
     static func encodeJarMap(_ map: [JarKind: Double]) -> [String: Double] {
         Dictionary(uniqueKeysWithValues: map.map { ($0.key.rawValue, $0.value) })
+    }
+}
+
+/// `targets` 的值：Claude 手寫單一數字也收（= 只有一階）
+private nonisolated struct OneOrMany: Decodable {
+    let values: [Double]
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let one = try? c.decode(Double.self) { values = [one] }
+        else { values = (try? c.decode([Double].self)) ?? [] }
     }
 }
 

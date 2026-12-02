@@ -366,6 +366,10 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
     目標＝`investMonthlyTarget`，沒設就是那個月收入分到投資罐的錢（先存後花：分進來的就該投出去）。
     達成時罐子蓋「達成」印章。下方紀錄格可切「收入｜投資」，投資那頁上面列各標的累計（`holdings`）。
   - 「起始金額」可在收入格裡改（`setOpening`）；空罐子的影子移到罐底外，不再透過玻璃像剩一點。
+  - 點罐子上方的金額開 `JarAmountEditor`：直接輸入「現在有多少」（`setBalance`，差額加在 `opening` 上，
+    不算收入）＋階段目標（`setStages` → `targets: {jar: [金額…]}`，由小到大）。有階段時水位的「滿」＝下一階
+    （全達成＝最後一階），罐子下方顯示「第 n/m 階目標」「還差」和 `StageBar`（每階一顆圓點）；
+    玩樂罐不設階段，目標就是願望清單。
 - ④ Claude 可代記收入（照 `ratios` 算好 `split` 寫入）、補固定支出與願望；insights 可提醒必要罐快不夠付。
 
 ## 6. 遷移順序

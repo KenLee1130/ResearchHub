@@ -150,6 +150,24 @@ public final class JarStore {
 
     public func setOpening(_ opening: [JarKind: Double]) { mutate { $0.opening = opening } }
 
+    /// 直接輸入「罐子裡現在有多少」：差額記在起始金額上（`current` 是畫面上算出來的餘額，含日記支出）
+    public func setBalance(_ kind: JarKind, to value: Double, current: Double) {
+        let delta = value - current
+        guard abs(delta) >= 0.005 else { return }
+        mutate { book in
+            let v = (book.opening[kind] ?? 0) + delta
+            book.opening[kind] = abs(v) < 0.005 ? nil : v
+        }
+    }
+
+    /// 階段目標（空陣列 = 清掉，回到內建目標）
+    public func setStages(_ kind: JarKind, _ stages: [Double]) {
+        let clean = Array(Set(stages.filter { $0 > 0 })).sorted()
+        mutate { book in
+            if clean.isEmpty { book.targets[kind] = nil } else { book.targets[kind] = clean }
+        }
+    }
+
     private func mutate(_ change: (inout JarBook) -> Void) {
         reload()
         guard ready, var current = book else {

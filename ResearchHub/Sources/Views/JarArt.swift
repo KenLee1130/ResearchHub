@@ -371,6 +371,35 @@ struct MonthBar: View {
     }
 }
 
+/// 階段目標的進度條：整條＝最後一階，每一階一顆圓點（達到就塗滿）
+struct StageBar: View {
+    let stages: [Double]
+    let balance: Double
+    let color: Color
+    var body: some View {
+        GeometryReader { geo in
+            let top = max(stages.last ?? 1, 1)
+            let w = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(color.opacity(0.25)).frame(height: 7)
+                Capsule().fill(color)
+                    .frame(width: balance > 0 ? max(6, w * min(balance / top, 1)) : 0, height: 7)
+                Capsule().strokeBorder(Manga.ink.opacity(0.7), lineWidth: 1).frame(height: 7)
+                ForEach(stages, id: \.self) { s in
+                    let reached = balance >= s
+                    Circle()
+                        .fill(reached ? color : Manga.paper)
+                        .overlay(Circle().strokeBorder(Manga.ink, lineWidth: 1.2))
+                        .frame(width: 9, height: 9)
+                        .position(x: min(max(w * s / top, 4.5), w - 4.5), y: 5.5)
+                }
+            }
+        }
+        .frame(height: 11)
+        .animation(.easeInOut(duration: 0.8), value: balance)
+    }
+}
+
 /// 「達成」印章（低彩度的朱紅、略斜）
 struct AchievedStamp: View {
     private let red = Color(hex: "#B8615C")
