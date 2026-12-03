@@ -25,6 +25,8 @@ public enum JournalEventSync {
         case retime(id: UUID, start: Date, end: Date)
         case rename(id: UUID, title: String)
         case delete(id: UUID)
+        /// 重複事件的這一天跳過（日記裡那一次的行被改掉、刪掉了）；系列本身與其他天不動。
+        case skipOccurrence(id: UUID, day: Date)
     }
 
     public struct Result: Equatable, Sendable {
@@ -75,9 +77,16 @@ public enum JournalEventSync {
     ///     不建事件也不改時間，免得翻舊日記就把當時刪掉的事件變回來。
     ///   - removeOrphans: 離開這一天時才給 true——對上過、現在日記裡已經沒有那一行的事件就刪掉。
     ///     打字途中不刪（時間改到一半時那一行暫時不是合法時段）。
+    ///   - today: 「今天」（測試用；預設現在）。重複的規劃時段在今天以後的日子會播一行進日記，見下方第 0 步。
+    ///
+    /// 重複事件的某一次：日記裡有標題與時刻都一樣的行 → 算對上，不動。對不上（那一行被改了標題、時間或刪掉）
+    /// 而那一次確實在日記裡出現過 → 那一天跳過（`skipOccurrence`），改過的行照一般規則建成獨立事件，
+    /// 行事曆上就只剩日記寫的那個。「出現過」= 這次打開以來對上過（`linked`），或是今天以後、規劃排的重複時段
+    /// （這種一定會播進日記：`FileSystemStore.seedingRepeatedPlans`）。
     public static func plan(day: Date, text: String, events: [CalendarEvent],
                             linked: Set<UUID> = [], untouched: Set<String> = [],
-                            removeOrphans: Bool = false, calendar: Calendar = .current) -> Result {
+                            removeOrphans: Bool = false, today: Date = .now,
+                            calendar: Calendar = .current) -> Result {
         let dayStart = calendar.startOfDay(for: day)
         func minutes(_ date: Date) -> Int { Int((date.timeIntervalSince(dayStart) / 60).rounded()) }
         func date(_ minutes: Int) -> Date {
@@ -101,10 +110,25 @@ public enum JournalEventSync {
             let c = calendar.dateComponents([.hour, .minute], from: d)
             return (c.hour ?? 0) * 60 + (c.minute ?? 0)
         }
-        let repeating = Set(events.filter {
+        let occurrences = events.filter {
             !$0.isAllDay && $0.repeatRule != nil && $0.isOccurrenceStart(dayStart, calendar: calendar)
-        }.map { "\(comps($0.start))-\(comps($0.end)) \(title($0))" })
-        let lines = timedLines(in: text).filter { !repeating.contains($0.key) }
+        }
+        func key(_ e: CalendarEvent) -> String { "\(comps(e.start))-\(comps(e.end)) \(title(e))" }
+        let allLines = timedLines(in: text)
+        let lineKeys = Set(allLines.map(\.key))
+        let repeating = Set(occurrences.map(key))
+        let lines = allLines.filter { !repeating.contains($0.key) }
+
+        // 0b. 那一次在日記裡的行被改掉／刪掉了 → 這天跳過
+        let seeded = dayStart >= calendar.startOfDay(for: today)
+        var matchedSeries = Set<UUID>()
+        for occurrence in occurrences {
+            if lineKeys.contains(key(occurrence)) {
+                matchedSeries.insert(occurrence.id)
+            } else if linked.contains(occurrence.id) || (seeded && occurrence.planID != nil) {
+                ops.append(.skipOccurrence(id: occurrence.id, day: dayStart))
+            }
+        }
 
         // 1a. 標題與時間都一樣：已經對齊
         var pending: [TimedLine] = []
@@ -146,7 +170,7 @@ public enum JournalEventSync {
                 linkedNow.remove(event.id)
             }
         }
-        return Result(ops: ops, linked: linkedNow)
+        return Result(ops: ops, linked: linkedNow.union(matchedSeries))
     }
 
     /// 把這個事件在日記裡對應的那一行「退回沒排時段」：拿掉行首的時間範圍，其他不動。

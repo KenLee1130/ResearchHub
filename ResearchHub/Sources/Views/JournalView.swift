@@ -294,6 +294,12 @@ struct JournalView: View {
             case .delete(let id):
                 guard let event = eventStore.events.first(where: { $0.id == id }) else { continue }
                 eventStore.delete(event)
+            case .skipOccurrence(let id, let day):
+                guard var event = eventStore.events.first(where: { $0.id == id }),
+                      var rule = event.repeatRule, !rule.skips(day, calendar: calendar) else { continue }
+                rule.skip.append(day)
+                event.repeatRule = rule
+                eventStore.update(event)
             }
         }
         syncLinks = result.linked
