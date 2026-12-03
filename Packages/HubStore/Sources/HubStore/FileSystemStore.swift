@@ -195,7 +195,7 @@ public final class FileSystemStore {
     | `claude/reading_gate.json` | Question bank for the iPhone reading gate: `{updatedAt, papers: [{id, title, authors, year, abstract, zoteroKey, questions: [{q, options, answer, explain}]}]}`. `answer` is the 0-based index of the correct option — vary its position across questions. Generate from the user's Zotero library; refresh when it runs low. |
     | `claude/reading_gate_log.json` | Written by the app: `{passedAt: {paperID: date}, totalPasses}`. Used to rotate papers (least-recently-passed first). Read-only for Claude. |
     | `focus_state.json` | Written by the Mac app's pomodoro: `{pomodoroActive, phase, phaseEndAt, manualGate, plan, pomoIndex, pomoTotal, updatedAt}`. The iPhone reads it to decide whether the reading gate is armed, and shows `plan` so the user is reminded what this pomodoro was for. Read-only for Claude. |
-    | `../Journal/yyyy/MM/yyyy-MM-dd.md` | Daily journal. Todos: `- [ ]` open, `- [x]` done, `- [-]` dropped. Items with `@due`/`@every` are seeded as an independent copy into each applicable day's journal — checking one day only records that day. Markers: `!high`/`!low`, `@due(M/d)`, `@from(M/d)`, `@every(mon,thu)`, `@on(M/d,M/d)` (exact dates only), `@remind(M/d HH:mm)`, `@est(3h)`, `@line(name)`. Spending: any line may carry `@spend(amount, category)` (category optional; amount is a plain number without thousands separators; several per line allowed) — the home screen sums them per month and category. A todo that starts with a time range (`- [ ] 16:00-18:00 Read paper`) is that day's scheduled block: the Mac app keeps a same-titled, non-repeating event in `events.json` in step with it (creates it, follows time edits, removes it when the line or its time range goes away). |
+    | `../Journal/yyyy/MM/yyyy-MM-dd.md` | Daily journal. Todos: `- [ ]` open, `- [x]` done, `- [-]` dropped. Items with `@due`/`@every` are seeded as an independent copy into each applicable day's journal — checking one day only records that day. Markers: `!high`/`!low`, `@due(M/d)`, `@from(M/d)`, `@every(mon,thu)`, `@on(M/d,M/d)` (exact dates only), `@remind(M/d HH:mm)`, `@est(3h)`, `@line(name)`. Spending: any line may carry `@spend(amount, category)` (category optional; amount is a plain number without thousands separators; several per line allowed) — the home screen sums them per month and category. A todo that starts with a time range (`- [ ] 16:00-18:00 Read paper`) is that day's scheduled block: the Mac app keeps a same-titled, non-repeating event in `events.json` in step with it (creates it, follows time edits, removes it when the line or its time range goes away). A repeating session created by the Plan feature (`planID` + `repeat`) also gets its line in the planned block on every later occurrence day (added when that day's journal is opened, today or later; skipped if a todo with the same title is already there; each day/series is seeded only once, recorded in app-written `.hub/plan-seeded.json`). |
     | `../Notes/**/*.md` | Notes (plain Markdown, `[[wikilinks]]`, `$…$` math, `\\cite{…}` Zotero keys). `assets/` folders hold images. |
     | `../Pomodoro/pomodoro.json` | Focus sessions: `[{date,minutes,plan,done,startedAt?,kind?,awaySpans?,tracks?}]`. Legacy entries have no `startedAt`, empty plan/done, and a 12:00:00 timestamp — exclude them from time-of-day analytics. `kind:"flow"` = endless (count-up) mode: `minutes` is work time only, `awaySpans` (`[{start,end}]`) are the stretches spent away from the timer or paused. `tracks` = songs played during the session (`"Title — Artist"`, from Spotify). |
     | `../Pomodoro/live-<device>.json` | What each device is focusing on right now (`{device,active,kind,startedAt,awaySpans,awaySince,phaseEndAt,updatedAt}`); the journal timeline draws it as a live red line. Written by the app only — read-only for tools. |
@@ -595,7 +595,7 @@ public final class FileSystemStore {
 
     /// 把規劃好的時段寫進各天日記的最上面（一段待辦，用 `---` 跟下面隔開）：
     /// `- [ ] 10:00–12:00 期中考 複習 1/5 @est(2h)`。已經有這一段就接在它後面；同一行已存在就不重複。
-    /// 重複事件只寫第一次那天（之後每天的副本由使用者自己決定要不要再排）。
+    /// 重複事件只寫第一次那天；之後輪到的每一天，打開那天日記時由 `seedingRepeatedPlans` 補上。
     public func addPlannedEvents(_ events: [CalendarEvent], calendar: Calendar = .current) {
         let byDay = Dictionary(grouping: events) { calendar.startOfDay(for: $0.start) }
         for (day, items) in byDay {
@@ -660,7 +660,7 @@ public final class FileSystemStore {
     }
 
     /// 一個時段在日記裡的那一行。
-    public static func plannedLine(for event: CalendarEvent) -> String {
+    public nonisolated static func plannedLine(for event: CalendarEvent) -> String {
         if event.isAllDay { return "- [ ] \(event.title)" }
         let minutes = Int(event.end.timeIntervalSince(event.start) / 60)
         let est = minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes)m"
@@ -668,7 +668,7 @@ public final class FileSystemStore {
     }
 
     /// 規劃行去掉 `- [ ]` 與標記後的文字（「10:00–12:00 標題」）：拿來跟日記裡勾掉的待辦比對。
-    public static func plannedCleanText(for event: CalendarEvent) -> String {
+    public nonisolated static func plannedCleanText(for event: CalendarEvent) -> String {
         if event.isAllDay { return event.title }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -797,7 +797,7 @@ public final class FileSystemStore {
     }
 
     /// `- [ ] 文字`／`- [x] 文字`／`- [-] 文字` → 文字；不是待辦行回 nil。
-    static func todoBody(of line: String) -> String? {
+    nonisolated static func todoBody(of line: String) -> String? {
         guard line.count >= 6, line.hasPrefix("- ["), line.dropFirst(4).hasPrefix("] ") else { return nil }
         return String(line.dropFirst(6))
     }
@@ -822,7 +822,7 @@ public final class FileSystemStore {
     }
 
     /// 「10:00–12:00 跟老爸約」→「跟老爸約」；沒有時間前綴就原樣回傳。
-    static func strippingTimeRange(_ text: String) -> String {
+    nonisolated static func strippingTimeRange(_ text: String) -> String {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard let r = t.range(of: #"^\d{1,2}:\d{2}\s*[–\-~]\s*\d{1,2}:\d{2}\s+"#, options: .regularExpression) else { return t }
         return String(t[r.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -830,7 +830,7 @@ public final class FileSystemStore {
 
     /// 日記最上面的「規劃」段：檔首到第一條 `---`，第一個非空行是待辦，
     /// 其餘是待辦行、縮排的子行（待辦底下的補充說明）或空行。回傳那條 `---` 的行號，沒有這一段回 nil。
-    static func plannedSectionRule(in all: [String]) -> Int? {
+    nonisolated static func plannedSectionRule(in all: [String]) -> Int? {
         guard let rule = all.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { return nil }
         let head = all[..<rule]
         guard let first = head.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
@@ -842,14 +842,14 @@ public final class FileSystemStore {
 
     /// 有規劃段就把新行接進去（再照時間排好）；沒有就在檔首建一段並用 `---` 隔開。同一行已存在就不重複
     /// （只比頂層那行；子項的文字重複是正常的）。
-    static func insertingPlannedLines(_ lines: [String], into content: String) -> String {
+    nonisolated static func insertingPlannedLines(_ lines: [String], into content: String) -> String {
         let all = content.components(separatedBy: "\n")
         guard let inserted = insertingBlock(lines, into: all) else { return content }
         return normalizingPlan(inserted).joined(separator: "\n")
     }
 
     /// 把一段行接到規劃段最後（不排序）；沒有新東西回 nil。
-    private static func insertingBlock(_ lines: [String], into all: [String]) -> [String]? {
+    private nonisolated static func insertingBlock(_ lines: [String], into all: [String]) -> [String]? {
         if let rule = plannedSectionRule(in: all) {
             let existing = Set(all[..<rule])
             let fresh = lines.filter { !$0.hasPrefix("- [") || !existing.contains($0) }
@@ -868,7 +868,7 @@ public final class FileSystemStore {
 
     /// 規劃段外面、符合規則 1／3 的待辦組（有子項，且母項排了時段或直屬子項全排了）搬進規劃段，再照時間排。
     /// 沒有子項的單行時段待辦照舊留在原地（日記任何地方都能打時段）。
-    static func normalizingPlan(_ lines: [String]) -> [String] {
+    nonisolated static func normalizingPlan(_ lines: [String]) -> [String] {
         var all = lines
         var guardCount = 0
         while guardCount < 50 {
@@ -890,7 +890,7 @@ public final class FileSystemStore {
     }
 
     /// 這段待辦行之間有空行（使用者的寫法是每行之間空一行）
-    private static func isSpaced(_ lines: [String]) -> Bool {
+    private nonisolated static func isSpaced(_ lines: [String]) -> Bool {
         guard let first = lines.firstIndex(where: { !TodoTree.isBlank($0) }),
               let last = lines.lastIndex(where: { !TodoTree.isBlank($0) }), first < last else { return false }
         return lines[first...last].contains(where: TodoTree.isBlank)
@@ -898,7 +898,7 @@ public final class FileSystemStore {
 
     /// 規劃段照開始時間排（沒有時段的全天項目排最前，彼此保持原順序）。
     /// 每一項帶著它底下縮排的子行一起搬；項目之間原本有空行就每項隔一個空行。已經排好就原樣回傳。
-    static func sortingPlannedSection(_ all: [String]) -> [String] {
+    nonisolated static func sortingPlannedSection(_ all: [String]) -> [String] {
         guard let rule = plannedSectionRule(in: all) else { return all }
         let head = Array(all[..<rule])
         guard let firstTodo = head.firstIndex(where: { $0.hasPrefix("- [") }) else { return all }
