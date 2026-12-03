@@ -84,4 +84,30 @@ final class RepeatedPlanSeedingTests: XCTestCase {
         let past = try XCTUnwrap(LibraryScan.journalURL(for: day(-7), journal: journal))
         XCTAssertFalse(FileManager.default.fileExists(atPath: past.path))
     }
+
+    /// 補過一次的那天就不再補：使用者把那一行改掉、刪掉之後重新打開，不會又長回來。
+    func testSeedsEachDayOnlyOnceEvenAfterTheLineIsEdited() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = root.appendingPathComponent("Journal")
+        let hub = root.appendingPathComponent(".hub")
+        try FileManager.default.createDirectory(at: hub, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: true)
+        struct Payload: Encodable { var tags: [EventTag] = []; var events: [CalendarEvent] }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let series = weeklyPlan("proposal 3/6", first: -7, 10)
+        try encoder.encode(Payload(events: [series])).write(to: hub.appendingPathComponent("events.json"))
+
+        LibraryScan.seedTodos(for: day(0), generalTexts: [], notes: nil, journal: journal)
+        let url = try XCTUnwrap(LibraryScan.journalURL(for: day(0), journal: journal))
+        XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("proposal 3/6"))
+        // 使用者把那一行改成別的
+        try "- [ ] 12:00–12:30 DCFT @est(2h)\n\n---\n".write(to: url, atomically: true, encoding: .utf8)
+        LibraryScan.seedTodos(for: day(0), generalTexts: [], notes: nil, journal: journal)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "- [ ] 12:00–12:30 DCFT @est(2h)\n\n---\n")
+        let record = try JSONDecoder().decode([String: [String]].self,
+                                              from: Data(contentsOf: hub.appendingPathComponent("plan-seeded.json")))
+        XCTAssertEqual(record.values.flatMap { $0 }, [series.id.uuidString])
+    }
 }
