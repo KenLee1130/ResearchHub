@@ -128,4 +128,21 @@ final class EventRepeatTests: XCTestCase {
         XCTAssertEqual(rule?.interval, 2)
         XCTAssertNotNil(rule?.until)
     }
+
+    /// 跳過的日子：那一次不算，其他天照舊；JSON 有寫才有，舊檔沒有這個欄位也讀得進來。
+    func testSkippedDaysAndRoundTrip() throws {
+        var rule = EventRepeat(frequency: .weekly)
+        rule.skip = [day(2026, 11, 9)]
+        let weekly = event(day(2026, 11, 2, 19), repeat: rule)
+        XCTAssertNil(weekly.occurrence(on: day(2026, 11, 9), calendar: calendar))
+        XCTAssertNotNil(weekly.occurrence(on: day(2026, 11, 16), calendar: calendar))
+
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let back = try decoder.decode(EventRepeat.self, from: encoder.encode(rule))
+        XCTAssertEqual(back, rule)
+        let plain = String(decoding: try encoder.encode(EventRepeat(frequency: .daily)), as: UTF8.self)
+        XCTAssertFalse(plain.contains("skip"))
+        XCTAssertEqual(try decoder.decode(EventRepeat.self, from: Data(#"{"frequency":"daily"}"#.utf8)).skip, [])
+    }
 }

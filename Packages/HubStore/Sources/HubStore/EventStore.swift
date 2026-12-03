@@ -287,6 +287,14 @@ extension EventStore {
             }
             if let rule = event.repeatRule {
                 lines.append("RRULE:\(rrule(rule, allDay: event.isAllDay, fmt: fmt))")
+                // 跳過的那幾次：EXDATE 要寫成那一次的開始時刻
+                let first = calendar.startOfDay(for: event.start)
+                for day in rule.skip {
+                    let offset = calendar.dateComponents([.day], from: first, to: calendar.startOfDay(for: day)).day ?? 0
+                    guard let start = calendar.date(byAdding: .day, value: offset, to: event.start) else { continue }
+                    lines.append(event.isAllDay ? "EXDATE;VALUE=DATE:\(fmt(start, dayOnly: true))"
+                                                : "EXDATE:\(fmt(start, dayOnly: false))")
+                }
             }
             lines.append("SUMMARY:\(esc(event.title))")
             if !event.notes.isEmpty {

@@ -24,20 +24,30 @@ public struct EventRepeat: Codable, Hashable, Sendable {
     public var interval: Int = 1
     /// 最後一次不晚於這天（取當天）；nil = 一直重複。
     public var until: Date?
+    /// 跳過的日子（取當天）：這幾天的那一次不算。日記裡那一行被改掉或刪掉時記在這裡（`JournalEventSync`）。
+    public var skip: [Date] = []
 
-    public init(frequency: Frequency, interval: Int = 1, until: Date? = nil) {
+    public init(frequency: Frequency, interval: Int = 1, until: Date? = nil, skip: [Date] = []) {
         self.frequency = frequency
         self.interval = max(interval, 1)
         self.until = until
+        self.skip = skip
     }
 
-    private enum CodingKeys: String, CodingKey { case frequency, interval, until }
+    /// 這天（取當天）被跳過了。
+    public func skips(_ day: Date, calendar: Calendar) -> Bool {
+        let day = calendar.startOfDay(for: day)
+        return skip.contains { calendar.startOfDay(for: $0) == day }
+    }
+
+    private enum CodingKeys: String, CodingKey { case frequency, interval, until, skip }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         frequency = try c.decode(Frequency.self, forKey: .frequency)
         interval = max(try c.decodeIfPresent(Int.self, forKey: .interval) ?? 1, 1)
         until = try c.decodeIfPresent(Date.self, forKey: .until)
+        skip = (try? c.decodeIfPresent([Date].self, forKey: .skip)) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -45,6 +55,7 @@ public struct EventRepeat: Codable, Hashable, Sendable {
         try c.encode(frequency, forKey: .frequency)
         if interval != 1 { try c.encode(interval, forKey: .interval) }
         try c.encodeIfPresent(until, forKey: .until)
+        if !skip.isEmpty { try c.encode(skip, forKey: .skip) }
     }
 }
 
@@ -130,6 +141,7 @@ extension CalendarEvent {
         guard day >= first else { return false }
         guard let rule = repeatRule else { return day == first }
         if let until = rule.until, day > calendar.startOfDay(for: until) { return false }
+        if rule.skips(day, calendar: calendar) { return false }
         let n = max(rule.interval, 1)
         switch rule.frequency {
         case .daily:

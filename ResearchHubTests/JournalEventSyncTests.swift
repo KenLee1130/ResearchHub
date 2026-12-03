@@ -103,7 +103,8 @@ final class JournalEventSyncTests: XCTestCase {
         weekly.repeatRule = EventRepeat(frequency: .weekly)
         let allDay = CalendarEvent(title: "截止日", isAllDay: true, start: at(0), end: at(0))
         let result = plan("- [ ] 14:00–15:00 讀書會\n- [ ] 09:00–10:00 截止日", [weekly, allDay],
-                          linked: [weekly.id, allDay.id], removeOrphans: true)
+                          linked: [allDay.id], removeOrphans: true)
+        // 重複事件只有「這次打開對上過」才會在那一行被改掉時跳過那天（見 testOnlySkipsOccurrencesThatWereInTheJournal）
         XCTAssertEqual(result.ops.count, 2)
         for op in result.ops {
             guard case .create = op else { return XCTFail("重複／全天事件不該被改或刪：\(op)") }
@@ -167,5 +168,90 @@ final class JournalEventSyncTests: XCTestCase {
         } else {
             XCTFail("應該建事件")
         }
+    }
+
+    /// 重複的規劃時段，那一次的行在日記裡被改成別的（標題或時間）→ 那天跳過，改過的行建成獨立事件；
+    /// 行事曆上只剩日記寫的那個。（12/3 的 proposal 3/6 → DCFT、QIC 期末 1/3 14:00 → 15:00）
+    func testEditedOccurrenceLineSkipsThatDay() {
+        var proposal = event("proposal 3/6", 10, 12, day: 11)
+        proposal.repeatRule = EventRepeat(frequency: .weekly)
+        proposal.planID = UUID()
+        proposal.tagID = UUID()
+        var qic = event("QIC 期末 1/3", 14, 16, day: 11)
+        qic.repeatRule = EventRepeat(frequency: .weekly)
+        qic.planID = UUID()
+        qic.tagID = UUID()
+        let text = """
+        - [ ] 12:00–12:30 DCFT bootstrap @est(2h)
+
+        - [ ] 15:00–17:00 QIC 期末 1/3 @est(2h)
+        """
+        // 「今天」= 11/18：規劃的重複時段一定播進了日記，對不上就是被改了
+        let result = JournalEventSync.plan(day: at(0), text: text, events: [proposal, qic],
+                                           today: at(8), calendar: calendar)
+        XCTAssertTrue(result.ops.contains(.skipOccurrence(id: proposal.id, day: at(0))))
+        XCTAssertTrue(result.ops.contains(.skipOccurrence(id: qic.id, day: at(0))))
+        let created = result.ops.compactMap { op -> CalendarEvent? in
+            if case .create(let e) = op { return e }
+            return nil
+        }
+        XCTAssertEqual(Set(created.map { "\($0.title) \(calendar.component(.hour, from: $0.start))" }),
+                       ["DCFT bootstrap 12", "QIC 期末 1/3 15"])
+        // 改出來的那一段沿用系列的標籤、規劃（行事曆上顏色不變、還在原本的規劃裡），不再重複
+        for e in created {
+            let series = e.title.hasPrefix("DCFT") ? proposal : qic
+            XCTAssertEqual(e.tagID, series.tagID)
+            XCTAssertEqual(e.planID, series.planID)
+            XCTAssertNil(e.repeatRule)
+            XCTAssertNotEqual(e.id, series.id)
+        }
+
+        // 那一行沒動：對上，不跳過，而且記成對上過
+        let same = JournalEventSync.plan(day: at(0), text: "- [ ] 10:00–12:00 proposal 3/6 @est(2h)",
+                                         events: [proposal], today: at(8), calendar: calendar)
+        XCTAssertEqual(same.ops, [])
+        XCTAssertTrue(same.linked.contains(proposal.id))
+    }
+
+    /// 過去的日子、一般重複事件：沒對上過就不動（那時候不會播進日記）；這次打開對上過、後來被改掉的才跳過。
+    func testOnlySkipsOccurrencesThatWereInTheJournal() {
+        var weekly = event("古電 2/3", 10, 12, day: 11)
+        weekly.repeatRule = EventRepeat(frequency: .weekly)
+        weekly.planID = UUID()
+        var lesson = event("上課", 9, 10, day: 11)
+        lesson.repeatRule = EventRepeat(frequency: .weekly)
+
+        // 11/18 已經過去（today 預設現在）：沒有那一行也不跳過
+        XCTAssertEqual(plan("- [ ] 寫作業", [weekly]).ops, [])
+        // 今天，但不是規劃排的：不跳過
+        XCTAssertEqual(JournalEventSync.plan(day: at(0), text: "", events: [lesson],
+                                             today: at(8), calendar: calendar).ops, [])
+        // 這次打開對上過（linked），後來那一行被刪掉：跳過
+        XCTAssertEqual(plan("- [ ] 寫作業", [lesson], linked: [lesson.id]).ops,
+                       [.skipOccurrence(id: lesson.id, day: at(0))])
+        // 已經跳過的那天不再是一次：不會重複跳
+        var skipped = weekly
+        skipped.repeatRule?.skip = [at(0)]
+        XCTAssertEqual(JournalEventSync.plan(day: at(0), text: "", events: [skipped],
+                                             today: at(8), calendar: calendar).ops, [])
+    }
+
+    /// 改過的行已經有自己的事件了（舊版同步建的）：只跳過系列那天，不再多建；
+    /// 會被當成某個事件改名的行不拿去配對。
+    func testEditedLineThatAlreadyHasAnEventIsNotDuplicated() {
+        var proposal = event("proposal 3/6", 10, 12, day: 11)
+        proposal.repeatRule = EventRepeat(frequency: .weekly)
+        proposal.planID = UUID()
+        let existing = event("DCFT bootstrap", 12, 13)
+        let result = JournalEventSync.plan(day: at(0), text: "- [ ] 12:00–13:00 DCFT bootstrap",
+                                           events: [proposal, existing], today: at(8), calendar: calendar)
+        XCTAssertEqual(result.ops, [.skipOccurrence(id: proposal.id, day: at(0))])
+
+        // 同時段上有對上過的事件被改名：那一行歸它，不拿去配系列
+        let renamed = JournalEventSync.plan(day: at(0), text: "- [ ] 12:00–13:00 新名字",
+                                            events: [proposal, existing], linked: [existing.id],
+                                            today: at(8), calendar: calendar)
+        XCTAssertTrue(renamed.ops.contains(.rename(id: existing.id, title: "新名字")))
+        XCTAssertFalse(renamed.ops.contains { if case .create = $0 { return true } else { return false } })
     }
 }
