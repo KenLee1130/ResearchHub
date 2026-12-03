@@ -280,7 +280,7 @@ struct JournalView: View {
         for op in result.ops {
             switch op {
             case .create(var event):
-                event.tagID = eventStore.tags.first?.id
+                if event.tagID == nil { event.tagID = eventStore.tags.first?.id }
                 eventStore.add(event)
             case .retime(let id, let start, let end):
                 guard var event = eventStore.events.first(where: { $0.id == id }) else { continue }
