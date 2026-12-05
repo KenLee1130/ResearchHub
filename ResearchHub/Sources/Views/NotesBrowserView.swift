@@ -390,6 +390,11 @@ struct FileIconCell: View {
                         Button("在新分頁開啟") { openInNewTab(item.url, item.isProject) }
                     }
                     Button("重新命名") { onRename() }
+                    Button("複製路徑") {
+                        // 完整路徑（貼給 Claude、終端機或 Finder 的「前往資料夾」都能用）
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(item.url.path, forType: .string)
+                    }
                     Divider()
                     Button("移到垃圾桶", role: .destructive) { onTrash() }
                 }

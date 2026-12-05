@@ -4773,6 +4773,16 @@
         }
       }
     },
+    "複製路徑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path"
+          }
+        }
+      }
+    },
     "重新命名": {
       "localizations": {
         "en": {
