@@ -153,4 +153,12 @@ final class JournalEventSyncTests: XCTestCase {
         let after = JournalEventSync.unscheduling(title: "proposal 2/5", in: text)!
         XCTAssertFalse(JournalEventSync.timedLines(in: after).contains { $0.title == "proposal 2/5" })
     }
+
+    /// 劃掉（~~…~~）的時段行照樣認得：不會因為加了刪除線就把事件當成沒了。
+    func testStruckThroughTimedLineStillMatches() {
+        XCTAssertEqual(JournalEventSync.timedLines(in: "- [ ] ~~10:00–12:00 古電 2/3~~ @est(2h)").map(\.key),
+                       ["600-720 古電 2/3"])
+        let e = event("古電 2/3", 10, 12)
+        XCTAssertEqual(plan("- [ ] ~~10:00–12:00 古電 2/3~~", [e], linked: [e.id], removeOrphans: true).ops, [])
+    }
 }

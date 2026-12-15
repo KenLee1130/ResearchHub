@@ -1475,6 +1475,42 @@
     ed.view.dispatch(tr.scrollIntoView());
     return true;
   }
+  // ---- DashStrike BEGIN ----
+  // 反白一段文字後按「-」→ 整段加上／拿掉刪除線（存成 ~~文字~~），不會把選取的字換成「-」。
+  // 沒有反白時「-」照常打字（清單、待辦的 "- " 不受影響）。
+  // 注音等輸入法下「-」鍵會先進輸入法，所以同時看實體按鍵（code === "Minus"）與打進來的字（- 或全形 －）。
+  const dashStrikeKey = new PluginKey("dashStrike");
+  function strikeSelection(view) {
+    const sel = view.state.selection;
+    if (sel.empty || !(sel instanceof TextSelection)) return false;
+    return window.__editor ? window.__editor.chain().focus().toggleStrike().run() : false;
+  }
+  const DashStrike = Extension.create({
+    name: "dashStrike",
+    priority: 1000,
+    addProseMirrorPlugins() {
+      return [new Plugin({
+        key: dashStrikeKey,
+        props: {
+          handleKeyDown(view, event) {
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+            if (event.key !== "-" && event.code !== "Minus") return false;
+            return strikeSelection(view);
+          },
+          handleDOMEvents: {
+            beforeinput(view, event) {
+              if (event.inputType !== "insertText" || (event.data !== "-" && event.data !== "－")) return false;
+              if (!strikeSelection(view)) return false;
+              event.preventDefault();
+              return true;
+            }
+          }
+        }
+      })];
+    }
+  });
+  // ---- DashStrike END ----
+
   const LiftLineOutOfItem = Extension.create({
     name: "liftLineOutOfItem",
     priority: 1000,   // 要比 TaskItem 自己的 Shift-Tab 先處理
@@ -1667,6 +1703,7 @@
       TaskToggleShortcut,
       JoinAdjacentLists,
       LiftLineOutOfItem,
+      DashStrike,
       ArrowShortcuts,
       LocalImage,
       MathInline,
