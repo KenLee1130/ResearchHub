@@ -38,7 +38,8 @@ public enum JournalEventSync {
         text.components(separatedBy: "\n").compactMap { raw in
             let line = raw.trimmingCharacters(in: .whitespaces)
             guard let body = todoBody(of: line), !line.hasPrefix("- [-]") else { return nil }
-            return timedLine(TodoMeta.parse(body).cleanText)
+            // 刪除線（~~…~~，日記裡反白按「-」劃掉的）只是畫面上的標記：時段照樣認得，事件不會因此被刪
+            return timedLine(TodoMeta.parse(body).cleanText.replacingOccurrences(of: "~~", with: ""))
         }
     }
 
