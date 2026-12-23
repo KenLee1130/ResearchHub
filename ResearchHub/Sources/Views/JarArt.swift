@@ -231,6 +231,10 @@ struct JarGraphic: View {
     var dropToken: Int = 0
     var dropDelay: Double = 0
     var size = CGSize(width: 116, height: 182)
+    /// 投資罐分兩層：水裡從底部算起有多少比例是「已買」（不透明），其餘＝還沒買（半透明）。nil = 一層
+    var solidFraction: Double? = nil
+    /// 買超過撥入：罐身描警示色的邊
+    var warn = false
 
     @State private var coinOffset: CGFloat = -140
     @State private var coinOpacity: Double = 0
@@ -257,7 +261,20 @@ struct JarGraphic: View {
                 JarBodyShape().fill(Manga.paper.opacity(0.6))
                 // 空罐子整個不畫：表面那顆橢圓有固定高度，水位 0 時會留在罐底像還剩一點
                 if liquid > 0 { ZStack(alignment: .top) {
-                    Rectangle().fill(kind.fill)
+                    if let solid = solidFraction {
+                        let solidHeight = liquid * min(max(solid, 0), 1)
+                        VStack(spacing: 0) {
+                            Rectangle().fill(kind.fill.opacity(0.38))
+                            Rectangle().fill(kind.fill).frame(height: solidHeight)
+                                .overlay(alignment: .top) {
+                                    if solidHeight > 0, solidHeight < liquid - 1 {
+                                        Rectangle().fill(Manga.ink.opacity(0.55)).frame(height: 1.2)
+                                    }
+                                }
+                        }
+                    } else {
+                        Rectangle().fill(kind.fill)
+                    }
                     ScreenTone()
                         .frame(width: bw * 0.42)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -275,6 +292,7 @@ struct JarGraphic: View {
             .frame(width: bw, height: bh)
             .clipShape(JarBodyShape())
             .overlay(JarShape(bw: bw, bh: bh))
+            .overlay { if warn { JarBodyShape().stroke(Color.orange, lineWidth: 3) } }
             .offset(y: lidHeight - 2)
 
             // 蓋子

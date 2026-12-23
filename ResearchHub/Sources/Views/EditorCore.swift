@@ -315,7 +315,7 @@ struct EditorCore: View {
 // MARK: - 底部快速命令列（日記用）
 
 /// 嚴格命令列：一定要打 / 指令才會做事，沒有對應指令會顯示錯誤。
-/// 支援 /todo /spend /sub /h1-h3 /toggle /bullet /num /move /go /list /review；
+/// 支援 /todo /spend /buy /sub /h1-h3 /toggle /bullet /num /move /go /list /review；
 /// 打 / 出現提示選單（↑↓ 選、Tab 補全、Enter 執行、Esc 取消）。
 struct QuickCommandBar: View {
     @Binding var text: String
@@ -353,6 +353,7 @@ struct QuickCommandBar: View {
     private static let commands: [Cmd] = [
         .init(name: "/todo", arg: "文字 @due(7/20) @est(2h)", desc: "新增待辦"),
         .init(name: "/spend", arg: "120 餐費 午餐", desc: "記一筆支出（金額 類別 說明）"),
+        .init(name: "/buy", arg: "5000 0050 12/20", desc: "記一筆投資買入（金額 商品 日期?）"),
         .init(name: "/block", arg: "→ 選區塊", desc: "選區塊後：移動／加子項目／改內容"),
         .init(name: "/h1", arg: "標題", desc: "加入標題 1"),
         .init(name: "/h2", arg: "標題", desc: "加入標題 2"),
@@ -376,6 +377,7 @@ struct QuickCommandBar: View {
         ("@line(", "@line(A)", "主線歸屬"),
         ("@pomo(", "@pomo(2)", "已投入蕃茄數"),
         ("@spend(", "@spend(120, 餐費)", "記一筆支出（金額, 類別）"),
+        ("@buy(", "@buy(5000, 0050)", "投資罐買了什麼（金額, 商品, 日期?）"),
         ("!high", "!high", "高優先"),
         ("!low", "!low", "低優先"),
     ]
@@ -485,7 +487,7 @@ struct QuickCommandBar: View {
 
     private var prompt: String {
         switch stage {
-        case .command: return "指令：/todo /spend /block /go …（輸入 / 看清單，⇧↩ 或 ⌘J 聚焦）"
+        case .command: return "指令：/todo /spend /buy /block /go …（輸入 / 看清單，⇧↩ 或 ⌘J 聚焦）"
         case .pickBlock: return "選擇區塊（↑↓ 選、Enter 確定、Esc 取消，可打字過濾）"
         case .pickAction: return "要做什麼？（↑↓ 選、Enter 確定、Esc 返回）"
         case .subContent: return "子項目內容（Enter 送出可連續輸入，空行或 Esc 結束）"
@@ -813,6 +815,24 @@ struct QuickCommandBar: View {
             let note = tokens.dropFirst(2).joined(separator: " ")
             let marker = category.map { "@spend(\(amountText), \($0))" } ?? "@spend(\(amountText))"
             append(note.isEmpty ? "- \(marker)" : "- \(note) \(marker)")
+        case "/buy":
+            // /buy 5000 0050 12/20 定期定額 → - 定期定額 @buy(5000, 0050, 12/20)；日期、說明都可省略
+            let tokens = arg.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            guard tokens.count >= 2,
+                  let amount = Double(tokens[0].replacingOccurrences(of: ",", with: "")), amount > 0 else {
+                errorMsg = "用法：/buy 金額 商品 日期（例：/buy 5000 0050 或 /buy 5000 0050 12/20）"
+                return
+            }
+            let amountText = amount.rounded() == amount ? String(Int(amount)) : String(amount)
+            let name = tokens[1].replacingOccurrences(of: ",", with: " ")
+            var rest = Array(tokens.dropFirst(2))
+            var args = [amountText, name]
+            if let d = rest.first, d.range(of: #"^\d{1,4}[/\-.]\d{1,2}([/\-.]\d{1,2})?$"#, options: .regularExpression) != nil {
+                args.append(d)
+                rest.removeFirst()
+            }
+            let note = rest.joined(separator: " ")
+            append("- \(note.isEmpty ? "買 \(name)" : note) @buy(\(args.joined(separator: ", ")))")
         case "/h1", "/h2", "/h3":
             guard !arg.isEmpty else { errorMsg = "用法：\(cmd) 標題文字"; return }
             let level = Int(String(cmd.dropFirst(2))) ?? 1

@@ -34,6 +34,8 @@ public nonisolated final class LibraryIndex: @unchecked Sendable {
         let lines: [TodoLine]
         /// 這個檔裡的 @spend（day 先填佔位，ledgerEntries(in:day:) 回傳時換成日記那天）
         let ledger: [LedgerEntry]
+        /// 這個檔裡的 @buy（日期還沒換算：M/d 的年份要看日記那天）
+        let buys: [BuyParser.Raw]
         /// 本地啟發式分類（日記回顧用；旁車檔 journal-meta.json 的 kind 會覆寫）
         let kind: JournalKind
     }
@@ -52,6 +54,11 @@ public nonisolated final class LibraryIndex: @unchecked Sendable {
             LedgerEntry(day: day, amount: $0.amount, category: $0.category,
                         note: $0.note, lineIndex: $0.lineIndex)
         }
+    }
+
+    /// 這個檔（日記）裡的 @buy 購買紀錄，`day` 是日記那天。讀不到回 nil。
+    public func purchases(in url: URL, day: Date) -> [JarPurchase]? {
+        entry(for: url).map { BuyParser.purchases($0.buys, day: day) }
     }
 
     /// 這個檔（日記）是流水帳還是心得（本地啟發式；讀不到回 nil）。
@@ -80,6 +87,7 @@ public nonisolated final class LibraryIndex: @unchecked Sendable {
         let entry = Entry(modified: modified, size: size, parsedDay: today,
                           lines: Self.parse(content),
                           ledger: LedgerParser.entries(in: content, day: .distantPast),
+                          buys: BuyParser.raw(in: content),
                           kind: JournalClassifier.classify(content))
         lock.lock()
         entries[path] = entry
@@ -413,6 +421,13 @@ public nonisolated enum LibraryScan {
         journalFiles(journal: journal)
             .sorted { $0.1 < $1.1 }
             .flatMap { LibraryIndex.shared.ledgerEntries(in: $0.0, day: $0.1) ?? [] }
+    }
+
+    /// 全部日記的 @buy 購買紀錄（投資罐的兩層）。
+    public static func purchases(journal: URL?) -> [JarPurchase] {
+        journalFiles(journal: journal)
+            .sorted { $0.1 < $1.1 }
+            .flatMap { LibraryIndex.shared.purchases(in: $0.0, day: $0.1) ?? [] }
     }
 
     public static func homeSnapshot(notes: URL?, journal: URL?, generalTexts: [String]) -> HomeSnapshot {

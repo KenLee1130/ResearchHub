@@ -14,6 +14,8 @@ struct JarsView: View {
     var scrolls = true
 
     @State private var spends: [LedgerEntry] = []
+    /// 日記裡的 @buy（投資罐的兩層、購買明細）
+    @State private var purchases: [JarPurchase] = []
     @State private var loadTask: Task<Void, Never>?
     @State private var amountText = ""
     @State private var noteText = ""
@@ -198,6 +200,7 @@ struct JarsView: View {
     private func jarPanel(_ kind: JarKind, index: Int, book: JarBook, balance: Double, now: Date) -> some View {
         let target = book.target(for: kind, balance: balance, on: now)
         let level = target > 0 ? balance / target : 0
+        let layers = kind == .invest ? book.investLayers(funded: balance, journal: purchases, asOf: now) : nil
         let pct = Int((book.ratios[kind] / max(book.ratios.total, 0.0001) * 100).rounded())
         let receives = lastOnly == nil || lastOnly == kind
         return MangaPanel(tint: kind.light) {
@@ -207,7 +210,7 @@ struct JarsView: View {
                 } label: {
                     Text(verbatim: "\(pct)%　\(Self.money(balance))")
                         .font(.callout.monospacedDigit())
-                        .foregroundStyle(balance < 0 ? .red : .primary)
+                        .foregroundStyle(balance < 0 ? .red : (layers?.isOver == true ? .orange : .primary))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                         .background(Manga.paper)
@@ -232,10 +235,12 @@ struct JarsView: View {
                 } label: {
                     JarGraphic(kind: kind, level: level,
                                dropToken: receives ? dropToken : 0,
-                               dropDelay: Double(index) * 0.14)
+                               dropDelay: Double(index) * 0.14,
+                               solidFraction: layers?.boughtFraction,
+                               warn: layers?.isOver == true)
                         .overlay(alignment: .topTrailing) {
                             if kind == .invest, let goal = book.investTarget(forMonthOf: now),
-                               book.invested(inMonthOf: now) >= goal {
+                               book.invested(inMonthOf: now, journal: purchases) >= goal {
                                 AchievedStamp().offset(x: 18, y: 24).transition(.scale(scale: 1.6).combined(with: .opacity))
                             }
                         }
@@ -249,22 +254,31 @@ struct JarsView: View {
                 .popover(isPresented: Binding(get: { spendingJar == kind },
                                               set: { if !$0 { spendingJar = nil } }),
                          arrowEdge: .bottom) {
-                    JarSpendPopover(kind: kind, book: book, categories: generalStore.ledgerCategories.categories) { amount, category, note in
+                    JarSpendPopover(kind: kind, book: book, purchases: purchases,
+                                    categories: generalStore.ledgerCategories.categories) { amount, category, note in
                         store.appendJournalLine(LedgerParser.line(amount: amount, category: category, note: note), on: .now)
                         reloadSpends()
                     } onMove: { to, amount, note in
                         jars.addMove(from: kind, to: to, amount: amount, note: note)
                     } onInvest: { name, amount, note, date in
-                        jars.addInvestment(name: name, amount: amount, note: note, date: date)
+                        store.appendJournalLine(BuyParser.line(amount: amount, name: name, date: date,
+                                                               note: note, on: .now), on: .now)
+                        reloadSpends()
                     } onSetInvestTarget: { target in
                         jars.setInvestMonthlyTarget(target)
                     }
                 }
                 Spacer(minLength: 0)
-                JarDetailLines(kind: kind, book: book, balance: balance, now: now) { amount in
+                JarDetailLines(kind: kind, book: book, balance: balance, now: now, purchases: purchases) { amount in
                     jars.addMove(from: .fun, to: .need, amount: amount, note: L("補必要罐"))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if kind == .invest, !book.purchases(journal: purchases).isEmpty {
+                    Divider()
+                    PurchaseList(book: book, purchases: purchases, limit: 3, now: now,
+                                 onOpen: openJournal,
+                                 onDeleteBookEntry: { jars.deleteInvestment($0) })
+                }
             }
             .padding(10)
         }
@@ -414,43 +428,28 @@ struct JarsView: View {
 
     @ViewBuilder
     private func investmentsList(_ book: JarBook) -> some View {
-        if book.investments.isEmpty {
-            Text("還沒有投資紀錄。點投資罐「記一筆投資」。")
+        if book.purchases(journal: purchases).isEmpty {
+            Text("還沒有購買紀錄。點投資罐「記一筆投資」，或在日記寫 @buy(金額, 商品)。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
-            let holdings = book.holdings()
+            let holdings = book.holdings(journal: purchases)
             Text(holdings.prefix(4).map { "\($0.name) \(Self.money($0.total))" }.joined(separator: "・"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
             ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(book.investments.sorted { $0.date > $1.date }) { inv in
-                        HStack(spacing: 8) {
-                            Text(verbatim: inv.date.formatted(.dateTime.month().day()))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(inv.name).font(.callout).lineLimit(1)
-                                if !inv.note.isEmpty {
-                                    Text(inv.note).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                            Spacer()
-                            Text(Self.money(inv.amount)).font(.callout.monospacedDigit())
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                        .modifier(HoverRow())
-                        .contextMenu {
-                            Button("刪除這筆投資", role: .destructive) { jars.deleteInvestment(inv.id) }
-                        }
-                    }
-                }
+                PurchaseList(book: book, purchases: purchases, onOpen: openJournal,
+                             onDeleteBookEntry: { jars.deleteInvestment($0) })
+                    .padding(.horizontal, 6)
             }
         }
+    }
+
+    /// 點一筆購買：跳到那天的日記
+    private func openJournal(_ day: Date) {
+        store.pendingJournalDate = day
+        store.requestedTab = .journal
     }
 
     private func incomeRow(_ income: JarIncome) -> some View {
@@ -489,11 +488,12 @@ struct JarsView: View {
         let journal = store.journalURL
         loadTask?.cancel()
         loadTask = Task {
-            let result = await Task.detached(priority: .userInitiated) {
-                LibraryScan.ledgerEntries(journal: journal)
+            let (result, buys) = await Task.detached(priority: .userInitiated) {
+                (LibraryScan.ledgerEntries(journal: journal), LibraryScan.purchases(journal: journal))
             }.value
             guard !Task.isCancelled else { return }
             if spends != result { spends = result }
+            if purchases != buys { purchases = buys }
         }
     }
 
@@ -815,6 +815,7 @@ private struct FixedEditorSheet: View {
 private struct JarSpendPopover: View {
     let kind: JarKind
     let book: JarBook
+    var purchases: [JarPurchase] = []
     let categories: [String]
     let onSpend: (Double, String?, String) -> Void
     let onMove: (JarKind, Double, String) -> Void
@@ -917,7 +918,7 @@ private struct JarSpendPopover: View {
             TextField("標的（例：0050）", text: $assetName)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(commit)
-            let names = book.holdings().map(\.name)
+            let names = book.holdings(journal: purchases).map(\.name)
             if !names.isEmpty {
                 Menu {
                     ForEach(names, id: \.self) { n in Button(n) { assetName = n } }
@@ -935,14 +936,14 @@ private struct JarSpendPopover: View {
         TextField("備註（可省略）", text: $note)
             .textFieldStyle(.roundedBorder)
             .onSubmit(commit)
-        Text("只是紀錄：不會改投資罐的水位，用來算「本月已投」和「待投入」。")
+        Text("會寫一行 @buy 到今天的日記（跟 /buy 一樣）。水位不變，只分成已買、還沒買兩層。")
             .font(.caption2)
             .foregroundStyle(.secondary)
     }
 
     private var investTargetSection: some View {
         let now = Date.now
-        let done = book.invested(inMonthOf: now)
+        let done = book.invested(inMonthOf: now, journal: purchases)
         let target = book.investTarget(forMonthOf: now)
         return VStack(alignment: .leading, spacing: 6) {
             Divider()
