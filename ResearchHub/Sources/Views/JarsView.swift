@@ -236,6 +236,7 @@ struct JarsView: View {
                     JarGraphic(kind: kind, level: level,
                                dropToken: receives ? dropToken : 0,
                                dropDelay: Double(index) * 0.14,
+                               size: CGSize(width: 104, height: 160),
                                solidFraction: layers?.boughtFraction,
                                warn: layers?.isOver == true)
                         .overlay(alignment: .topTrailing) {
@@ -268,19 +269,15 @@ struct JarsView: View {
                         jars.setInvestMonthlyTarget(target)
                     }
                 }
-                Spacer(minLength: 0)
+                // 說明區吃掉剩下的高度、超出的裁掉：四張卡的外框永遠跟那一排一樣高，不會被某一罐的字撐歪
                 JarDetailLines(kind: kind, book: book, balance: balance, now: now, purchases: purchases) { amount in
                     jars.addMove(from: .fun, to: .need, amount: amount, note: L("補必要罐"))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if kind == .invest, !book.purchases(journal: purchases).isEmpty {
-                    Divider()
-                    PurchaseList(book: book, purchases: purchases, limit: 3, now: now,
-                                 onOpen: openJournal,
-                                 onDeleteBookEntry: { jars.deleteInvestment($0) })
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
             }
             .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 

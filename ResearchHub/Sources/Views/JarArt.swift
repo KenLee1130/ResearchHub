@@ -264,7 +264,7 @@ struct JarGraphic: View {
                     if let solid = solidFraction {
                         let solidHeight = liquid * min(max(solid, 0), 1)
                         VStack(spacing: 0) {
-                            Rectangle().fill(kind.fill.opacity(0.38))
+                            Rectangle().fill(kind.fill.opacity(0.35))
                             Rectangle().fill(kind.fill).frame(height: solidHeight)
                                 .overlay(alignment: .top) {
                                     if solidHeight > 0, solidHeight < liquid - 1 {

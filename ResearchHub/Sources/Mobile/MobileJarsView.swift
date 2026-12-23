@@ -191,7 +191,10 @@ struct MobileJarsView: View {
                 JarDetailLines(kind: kind, book: book, balance: balance, now: now, purchases: purchases) { amount in
                     jars.addMove(from: .fun, to: .need, amount: amount, note: L("補必要罐"))
                 }
-                .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
+                // 固定高度：同一排兩張卡的外框對齊，投資罐多幾行字也不會把卡撐歪
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: 78, alignment: .topLeading)
+                .clipped()
             }
             .padding(8)
         }
