@@ -163,3 +163,35 @@ struct JarDetailLines: View {
             .minimumScaleFactor(0.8)
     }
 }
+
+/// 收入紀錄每一筆的堆疊條下面列出各段是多少錢（Mac、iPhone 共用；手機沒有 hover，所以直接列出來）。
+/// 一列一段：顏色點、罐子名（同一項多筆標「×n」）、金額；超過 5 列先收起來，按「顯示全部 (n)」展開。
+struct SplitBreakdownList: View {
+    let lines: [BreakdownLine<JarKind>]
+    @State private var expanded = false
+
+    var body: some View {
+        let shown = StackBreakdown.visible(lines, expanded: expanded)
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(shown.lines, id: \.key) { line in
+                HStack(spacing: 6) {
+                    Circle().fill(line.key.fill).frame(width: 7, height: 7)
+                    Text(verbatim: line.count > 1 ? "\(line.key.title) ×\(line.count)" : line.key.title)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    // 金額不換行：卡片窄的時候寧可縮名稱
+                    Text(verbatim: JarFormat.money(line.amount)).monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            if shown.hidden > 0 {
+                Button("顯示全部 (\(lines.count))") { expanded = true }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}

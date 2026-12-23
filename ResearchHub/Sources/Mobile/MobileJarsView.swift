@@ -399,6 +399,8 @@ struct MobileJarsView: View {
                     Text(income.note.isEmpty ? L("收入") : income.note).font(.callout).lineLimit(1)
                 }
                 MobileSplitBar(split: income.split).frame(height: 5)
+                SplitBreakdownList(lines: income.splitLines)
+                    .padding(.top, 2)
             }
             Spacer()
             Text(JarFormat.money(income.amount)).font(.callout.monospacedDigit())
