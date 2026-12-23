@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import Combine
 import HubCore
 import HubStore
 

@@ -1,6 +1,7 @@
 #if os(macOS)
 import SwiftUI
 import HubCore
+import HubStore
 
 /// 月／週檢視左邊的「要排的事」：一行一件、不用先估時間；排進行事曆的段加起來就是這件事要多久。
 struct PlanItemListView: View {
