@@ -490,9 +490,9 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         calendar.isDate(a, equalTo: b, toGranularity: .month)
     }
 
-    /// 那個月實際投了多少
-    public func invested(inMonthOf date: Date, calendar: Calendar = .current) -> Double {
-        investments.filter { sameMonth($0.date, date, calendar) }.map(\.amount).reduce(0, +)
+    /// 那個月實際投了多少（`journal` = 日記裡的 @buy）
+    public func invested(inMonthOf date: Date, journal: [JarPurchase] = [], calendar: Calendar = .current) -> Double {
+        purchases(journal: journal).filter { sameMonth($0.date, date, calendar) }.map(\.amount).reduce(0, +)
     }
 
     /// 那個月收入分到投資罐的錢
@@ -508,9 +508,56 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
     }
 
     /// 某天（含）為止記過的投資總額
-    public func investedTotal(asOf date: Date, calendar: Calendar = .current) -> Double {
+    public func investedTotal(asOf date: Date, journal: [JarPurchase] = [], calendar: Calendar = .current) -> Double {
         let day = calendar.startOfDay(for: date)
-        return investments.filter { calendar.startOfDay(for: $0.date) <= day }.map(\.amount).reduce(0, +)
+        return purchases(journal: journal).filter { $0.date <= day }.map(\.amount).reduce(0, +)
+    }
+
+    /// 全部的購買紀錄：`jars.json` 的 `investments` ＋ 日記的 @buy，新的在上（同一天：日記照行號、舊記法殿後）
+    public func purchases(journal: [JarPurchase], calendar: Calendar = .current) -> [JarPurchase] {
+        let book = investments.map {
+            JarPurchase(date: calendar.startOfDay(for: $0.date), name: $0.name, amount: $0.amount,
+                        note: $0.note, source: .book($0.id))
+        }
+        func line(_ p: JarPurchase) -> Int {
+            if case .journal(_, let l) = p.source { return l }
+            return Int.max
+        }
+        return (journal + book).sorted { a, b in
+            if a.date != b.date { return a.date > b.date }
+            if a.journalDay != b.journalDay { return (a.journalDay ?? .distantPast) > (b.journalDay ?? .distantPast) }
+            return line(a) < line(b)
+        }
+    }
+
+    /// 這筆購買算不算進投資罐的兩層（跟 @spend 一樣：`startedAt` 以前的不算，那時的錢已經在期初裡）
+    public func counts(_ p: JarPurchase, asOf date: Date, calendar: Calendar = .current) -> Bool {
+        p.date >= calendar.startOfDay(for: startedAt) && p.date <= calendar.startOfDay(for: date)
+    }
+
+    /// 投資罐水位分兩層：下層＝已買的商品，上層＝撥進來還沒買成東西的錢。總水位（`funded`）不變。
+    public struct InvestLayers: Hashable, Sendable {
+        /// 罐子裡的錢（balances 算出來的投資罐水位）
+        public let funded: Double
+        /// 已買總額
+        public let bought: Double
+        /// 下層：已買（最多到總水位）
+        public var boughtShown: Double { max(min(bought, funded), 0) }
+        /// 上層：還沒買的錢
+        public var unbought: Double { max(funded - bought, 0) }
+        /// 買超過撥入的部分（> 0 時上層消失、畫面用警示色）
+        public var over: Double { max(bought - max(funded, 0), 0) }
+        public var isOver: Bool { over > 0 }
+        /// 下層佔總水位的比例（0…1）
+        public var boughtFraction: Double { funded > 0 ? boughtShown / funded : (bought > 0 ? 1 : 0) }
+    }
+
+    public func investLayers(funded: Double, journal: [JarPurchase], asOf date: Date,
+                             calendar: Calendar = .current) -> InvestLayers {
+        let bought = purchases(journal: journal, calendar: calendar)
+            .filter { counts($0, asOf: date, calendar: calendar) }
+            .map(\.amount).reduce(0, +)
+        return InvestLayers(funded: funded, bought: bought)
     }
 
     /// 各標的累計（名稱去頭尾空白、不分大小寫合併；金額大到小）
@@ -520,11 +567,11 @@ public nonisolated struct JarBook: Codable, Hashable, Sendable {
         public let count: Int
     }
 
-    public func holdings() -> [Holding] {
+    public func holdings(journal: [JarPurchase] = []) -> [Holding] {
         var order: [String] = []
         var names: [String: String] = [:]
         var totals: [String: (Double, Int)] = [:]
-        for i in investments {
+        for i in purchases(journal: journal) where !i.name.trimmingCharacters(in: .whitespaces).isEmpty {
             let display = i.name.trimmingCharacters(in: .whitespaces)
             let key = display.lowercased()
             if names[key] == nil { names[key] = display; order.append(key) }

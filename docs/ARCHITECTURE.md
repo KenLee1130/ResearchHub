@@ -348,6 +348,13 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   儲蓄 6 個月、玩樂＝第一個願望、投資＝下一個里程碑；`targets` 可覆寫）。解碼容錯：中文罐名、`yyyy-MM-dd`、
   陣列裡壞掉的一筆跳過。`JarStore`（HubStore）讀寫檔，規矩同 `GeneralTodoStore`（沒下載完不寫、改前先重讀）。
   測試在 `ResearchHubTests/JarBookTests.swift`。
+  投資罐買了什麼（`BuyParser.swift`）：日記任一行的 `@buy(金額, 商品, 日期?)`，買入日預設＝那篇日記那天，
+  第三個參數補登（M/d 比日記晚＝去年）；`LibraryIndex` 快取還沒換算日期的 `BuyParser.Raw`，`LibraryScan.purchases`
+  回全部日記的 `JarPurchase`。`JarBook.purchases(journal:)` 把它和 `jars.json` 舊的 `investments` 合併（新的在上），
+  `investLayers` 把投資罐水位分成「已買」（不透明，`startedAt`～今天的購買）與「還沒買」（半透明，水位−已買），
+  已買超過水位時 `over` > 0（罐身描橘邊、數字變橘、標超出多少；不擋使用者記）。點投資罐「記一筆投資」與 `/buy` 都寫 `@buy` 到今天的日記。
+  畫面：`JarGraphic(solidFraction:warn:)`、`JarShared.swift` 的 `PurchaseList`（點一筆跳到那天的日記）。
+  測試在 `ResearchHubTests/JarBuyTests.swift`。
 - ③ 記帳分頁上方切「罐子｜支出明細」（`LedgerView`，記在 `ledger.page`）。`JarsView`（Mac）：
   漫畫分格版面（墨線框、對齊的格子、低彩度配色、網點陰影），上格記收入（照比例或只放進一罐、比例可調），
   中間四個罐子（`JarArt.swift` 的 `JarGraphic`：SwiftUI 畫的玻璃罐、水位動畫、存入時金幣依序掉進去、

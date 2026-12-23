@@ -13,6 +13,7 @@ import Foundation
 ///   @pomo(2)                任務自己的進度（已投入幾顆），進度條 ＋/− 改的就是它，不動蕃茄鐘統計
 ///   @line(名字)             主線歸屬（如 A、B），週檢討分線統計用
 ///   @spend(120, 餐費)       記帳（LedgerParser 負責解析；這裡只從顯示文字拿掉）
+///   @buy(5000, 0050)        投資罐買了什麼（BuyParser 負責解析；這裡只從顯示文字拿掉）
 public nonisolated enum TodoPriority: Int, Comparable, Hashable, Sendable {
     case low = 0, normal = 1, high = 2
     public static func < (a: TodoPriority, b: TodoPriority) -> Bool { a.rawValue < b.rawValue }
@@ -153,6 +154,8 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
 
         // @spend(…)：記帳標記，金額由 LedgerParser 彙總；待辦顯示文字不帶它
         text = LedgerParser.strippingSpends(text)
+        // @buy(…)：投資罐的購買紀錄（BuyParser），同樣不進顯示文字
+        text = BuyParser.strippingBuys(text)
 
         let clean = text
             .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)

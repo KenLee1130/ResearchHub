@@ -12,6 +12,9 @@ struct MobileJarsView: View {
     private var jars: JarStore { AppContainer.shared.jars }
 
     @State private var spends: [LedgerEntry] = []
+    /// 日記裡的 @buy（投資罐的兩層、購買明細）
+    @State private var purchases: [JarPurchase] = []
+    @Environment(MobileNavigation.self) private var nav
     @State private var loadTask: Task<Void, Never>?
     @State private var sheet: SheetKind?
     @State private var dropToken = 0
@@ -138,6 +141,7 @@ struct MobileJarsView: View {
     private func jarCard(_ kind: JarKind, index: Int, book: JarBook, balance: Double, now: Date) -> some View {
         let target = book.target(for: kind, balance: balance, on: now)
         let level = target > 0 ? balance / target : 0
+        let layers = kind == .invest ? book.investLayers(funded: balance, journal: purchases, asOf: now) : nil
         let receives = lastOnly == nil || lastOnly == kind
         return MangaPanel(tint: kind.light) {
             VStack(spacing: 8) {
@@ -146,7 +150,7 @@ struct MobileJarsView: View {
                 } label: {
                     Text(verbatim: "\(JarFormat.percent(kind, book.ratios))%　\(JarFormat.money(balance))")
                         .font(.footnote.monospacedDigit())
-                        .foregroundStyle(balance < 0 ? .red : .primary)
+                        .foregroundStyle(balance < 0 ? .red : (layers?.isOver == true ? .orange : .primary))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)
@@ -166,10 +170,12 @@ struct MobileJarsView: View {
                     JarGraphic(kind: kind, level: level,
                                dropToken: receives ? dropToken : 0,
                                dropDelay: Double(index) * 0.14,
-                               size: CGSize(width: 84, height: 132))
+                               size: CGSize(width: 84, height: 132),
+                               solidFraction: layers?.boughtFraction,
+                               warn: layers?.isOver == true)
                         .overlay(alignment: .topTrailing) {
                             if kind == .invest, let goal = book.investTarget(forMonthOf: now),
-                               book.invested(inMonthOf: now) >= goal {
+                               book.invested(inMonthOf: now, journal: purchases) >= goal {
                                 AchievedStamp().scaleEffect(0.8).offset(x: 18, y: 14)
                             }
                         }
@@ -182,10 +188,13 @@ struct MobileJarsView: View {
                 .accessibilityHint(Text(kind == .need || kind == .fun ? "記一筆花費"
                                         : (kind == .invest ? "記一筆投資" : "把錢挪到別的罐子")))
 
-                JarDetailLines(kind: kind, book: book, balance: balance, now: now) { amount in
+                JarDetailLines(kind: kind, book: book, balance: balance, now: now, purchases: purchases) { amount in
                     jars.addMove(from: .fun, to: .need, amount: amount, note: L("補必要罐"))
                 }
-                .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
+                // 固定高度：同一排兩張卡的外框對齊，投資罐多幾行字也不會把卡撐歪
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: 78, alignment: .topLeading)
+                .clipped()
             }
             .padding(8)
         }
@@ -361,32 +370,16 @@ struct MobileJarsView: View {
 
     @ViewBuilder
     private func investmentsList(_ book: JarBook) -> some View {
-        if book.investments.isEmpty {
-            Text("還沒有投資紀錄。點投資罐「記一筆投資」。")
+        if book.purchases(journal: purchases).isEmpty {
+            Text("還沒有購買紀錄。點投資罐「記一筆投資」，或在日記寫 @buy(金額, 商品)。")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
-            Text(book.holdings().prefix(4).map { "\($0.name) \(JarFormat.money($0.total))" }.joined(separator: "・"))
+            Text(book.holdings(journal: purchases).prefix(4).map { "\($0.name) \(JarFormat.money($0.total))" }.joined(separator: "・"))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            ForEach(book.investments.sorted { $0.date > $1.date }) { inv in
-                HStack(spacing: 8) {
-                    Text(verbatim: inv.date.formatted(.dateTime.month().day()))
-                        .font(.caption2).foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(inv.name).font(.callout).lineLimit(1)
-                        if !inv.note.isEmpty {
-                            Text(inv.note).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    Text(JarFormat.money(inv.amount)).font(.callout.monospacedDigit())
-                }
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
-                .contextMenu {
-                    Button("刪除這筆投資", systemImage: "trash", role: .destructive) { jars.deleteInvestment(inv.id) }
-                }
-            }
-            Text("長按一筆可以刪除。").font(.caption2).foregroundStyle(.tertiary)
+            PurchaseList(book: book, purchases: purchases, limit: 8,
+                         onOpen: { nav.showDay($0) },
+                         onDeleteBookEntry: { jars.deleteInvestment($0) })
+            Text("點一筆打開那天的日記。").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 
@@ -451,13 +444,16 @@ struct MobileJarsView: View {
             case .ratios:
                 MobileRatiosSheet(ratios: book.ratios) { jars.setRatios($0) }
             case .action(let k):
-                MobileJarActionSheet(kind: k, book: book, categories: generalStore.ledgerCategories.categories) { amount, category, note in
+                MobileJarActionSheet(kind: k, book: book, purchases: purchases,
+                                     categories: generalStore.ledgerCategories.categories) { amount, category, note in
                     store.appendJournalLine(LedgerParser.line(amount: amount, category: category, note: note), on: .now)
                     reloadSpends()
                 } onMove: { to, amount, note in
                     jars.addMove(from: k, to: to, amount: amount, note: note)
                 } onInvest: { name, amount, note, date in
-                    jars.addInvestment(name: name, amount: amount, note: note, date: date)
+                    store.appendJournalLine(BuyParser.line(amount: amount, name: name, date: date,
+                                                           note: note, on: .now), on: .now)
+                    reloadSpends()
                 } onSetInvestTarget: { jars.setInvestMonthlyTarget($0) }
             case .amount(let k):
                 let balance = book.balances(asOf: .now, spends: spends)[k] ?? 0
@@ -479,11 +475,12 @@ struct MobileJarsView: View {
         let journal = store.journalURL
         loadTask?.cancel()
         loadTask = Task {
-            let result = await Task.detached(priority: .userInitiated) {
-                LibraryScan.ledgerEntries(journal: journal)
+            let (result, buys) = await Task.detached(priority: .userInitiated) {
+                (LibraryScan.ledgerEntries(journal: journal), LibraryScan.purchases(journal: journal))
             }.value
             guard !Task.isCancelled else { return }
             if spends != result { spends = result }
+            if purchases != buys { purchases = buys }
         }
     }
 }
@@ -639,6 +636,7 @@ private struct MobileRatiosSheet: View {
 private struct MobileJarActionSheet: View {
     let kind: JarKind
     let book: JarBook
+    var purchases: [JarPurchase] = []
     let categories: [String]
     let onSpend: (Double, String?, String) -> Void
     let onMove: (JarKind, Double, String) -> Void
@@ -754,7 +752,7 @@ private struct MobileJarActionSheet: View {
         Section {
             HStack {
                 TextField("標的（例：0050）", text: $assetName)
-                let names = book.holdings().map(\.name)
+                let names = book.holdings(journal: purchases).map(\.name)
                 if !names.isEmpty {
                     Menu {
                         ForEach(names, id: \.self) { n in Button(n) { assetName = n } }
@@ -766,13 +764,13 @@ private struct MobileJarActionSheet: View {
             DatePicker("日期", selection: $investDate, displayedComponents: .date)
             TextField("備註（可省略）", text: $note)
         } footer: {
-            Text("只是紀錄：不會改投資罐的水位，用來算「本月已投」和「待投入」。")
+            Text("會寫一行 @buy 到今天的日記（跟 /buy 一樣）。水位不變，只分成已買、還沒買兩層。")
         }
     }
 
     private var investTargetSection: some View {
         let now = Date.now
-        let done = book.invested(inMonthOf: now)
+        let done = book.invested(inMonthOf: now, journal: purchases)
         let target = book.investTarget(forMonthOf: now)
         return Section {
             if let target {

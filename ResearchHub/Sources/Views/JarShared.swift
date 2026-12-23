@@ -87,6 +87,8 @@ struct JarDetailLines: View {
     let book: JarBook
     let balance: Double
     let now: Date
+    /// 日記裡的 @buy（投資罐的兩層、本月已投）
+    var purchases: [JarPurchase] = []
     /// 必要罐變負的時候「從玩樂罐補」
     var onRefillNeed: (Double) -> Void = { _ in }
 
@@ -113,14 +115,23 @@ struct JarDetailLines: View {
                     if let stages { stageLines(stages) }
                 }
             case .invest:
-                let done = book.invested(inMonthOf: now)
+                let done = book.invested(inMonthOf: now, journal: purchases)
+                let layers = book.investLayers(funded: balance, journal: purchases, asOf: now)
                 if let goal = book.investTarget(forMonthOf: now) {
                     line(done >= goal ? "本月目標達成！\(JarFormat.money(done))" : "本月已投 \(JarFormat.money(done)) / \(JarFormat.money(goal))")
                     MonthBar(fraction: done / goal, color: kind.fill)
                 } else {
                     line("本月已投 \(JarFormat.money(done))")
                 }
-                line("待投入 \(JarFormat.money(balance - book.investedTotal(asOf: now)))")
+                if layers.isOver {
+                    Text("已買超過撥入 \(JarFormat.money(layers.over))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                } else {
+                    line("已買 \(JarFormat.money(layers.bought))・還沒買 \(JarFormat.money(layers.unbought))")
+                }
                 if let stages { stageLines(stages, compact: true) }
             case .save:
                 if let stages {
@@ -161,5 +172,71 @@ struct JarDetailLines: View {
             .foregroundStyle(strong ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+    }
+}
+
+/// 投資罐的購買明細（日記 @buy ＋ jars.json 舊的 investments），新的在上；點一筆跳到那天的日記。
+/// Mac、iPhone 共用。`limit` 有值時先顯示幾筆，其餘收在「顯示全部 (n)」。
+struct PurchaseList: View {
+    let book: JarBook
+    let purchases: [JarPurchase]
+    var limit: Int?
+    var now: Date = .now
+    let onOpen: (Date) -> Void
+    /// 只有 jars.json 舊記法的可以在這裡刪（日記的到日記改）
+    var onDeleteBookEntry: (UUID) -> Void = { _ in }
+    @State private var expanded = false
+
+    var body: some View {
+        let all = book.purchases(journal: purchases)
+        let shown = (expanded || limit == nil) ? all : Array(all.prefix(limit!))
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(shown) { p in row(p) }
+            if shown.count < all.count {
+                Button("顯示全部 (\(all.count))") { expanded = true }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(.tint)
+                    .padding(.top, 2)
+            }
+        }
+    }
+
+    private func row(_ p: JarPurchase) -> some View {
+        let counted = book.counts(p, asOf: now)
+        return Button {
+            onOpen(p.journalDay ?? p.date)
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: p.date.formatted(.dateTime.month().day()))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 40, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: p.name.isEmpty ? L("（沒寫商品）") : p.name)
+                        .font(.callout)
+                        .lineLimit(1)
+                    let sub = [p.note == L("買 \(p.name)") ? "" : p.note,
+                               counted ? "" : L("開始記帳前，不計入罐子")]
+                        .filter { !$0.isEmpty }.joined(separator: "・")
+                    if !sub.isEmpty {
+                        Text(verbatim: sub).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 6)
+                Text(verbatim: JarFormat.money(p.amount))
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(counted ? .primary : .secondary)
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("打開那天的日記", systemImage: "book") { onOpen(p.journalDay ?? p.date) }
+            if case .book(let id) = p.source {
+                Button("刪除這筆投資", systemImage: "trash", role: .destructive) { onDeleteBookEntry(id) }
+            }
+        }
     }
 }
