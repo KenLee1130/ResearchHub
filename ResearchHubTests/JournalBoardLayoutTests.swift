@@ -140,6 +140,25 @@ final class JournalBoardLayoutTests: XCTestCase {
         XCTAssertEqual(before.map(\.y), after.prefix(2).map(\.y))
     }
 
+    func testNothingHangsPastTheTip() {
+        for hour in 0..<20 {
+            for minute in stride(from: 8, through: 180, by: 4) {
+                let plants = TomatoVine.plants(from: [stretch(at(hour), at(hour).addingTimeInterval(Double(minute) * 60), live: true)])
+                let shape = TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+                let lowest = fruits(shape).map { $0.y + $0.radius }.max() ?? 0
+                XCTAssertLessThanOrEqual(lowest, shape.height + 0.001, "\(hour) 點開始、第 \(minute) 分鐘")
+            }
+        }
+    }
+
+    func testTheTomatoBeingGrownShowsFromTheStart() {
+        for hour in 0..<20 {
+            let plants = TomatoVine.plants(from: [stretch(at(hour), at(hour, 3), live: true)])
+            let shape = TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+            XCTAssertEqual(fruits(shape).count, 1, "\(hour) 點開始")
+        }
+    }
+
     func testNoFocusNoPlant() {
         XCTAssertTrue(TomatoVine.plants(from: []).isEmpty)
     }

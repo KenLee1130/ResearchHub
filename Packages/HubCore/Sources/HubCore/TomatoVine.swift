@@ -156,7 +156,8 @@ public enum TomatoVine {
         return leaves
     }
 
-    /// 果串：每串 1–5 顆。過去的只畫有開始的；正在長的那株多畫後面兩顆花苞。
+    /// 果串：每串 1–5 顆。過去的只畫有開始的；正在長的那株，藤長到的地方多畫後面兩顆花苞。
+    /// 沒有東西會超過藤的尾端（正在長的就是「現在」）：剛開始的那顆先跟著尾端往下，到了自己的位置就停住。
     private static func growTrusses(seed: UInt32, plant: Plant, height: Double, pointsPerMinute: Double,
                                     stemX: (Double) -> Double) -> [Truss] {
         let total = plant.focusMinutes / minutesPerTomato
@@ -176,15 +177,18 @@ public enum TomatoVine {
             for j in 0..<size {
                 let progress = total - Double(grown + j)
                 let ripeness = progress > 0.97 ? 1 : clamp(progress)   // 計時差幾秒也算滿
-                if ripeness > 0.02 || (plant.isLive && progress > -2) {
+                let radius = (4.7 - 0.22 * Double(j)) * (0.86 + 0.26 * r(j * 3 + 3))
+                let lowest = max(height - radius, 0)
+                let isBudInReach = plant.isLive && progress > -2 && fruitY <= lowest
+                if ripeness > 0.02 || isBudInReach {
                     let reach = size == 1 ? 8 : j % 2 == 1 ? 12.2 : 6.4
-                    fruits.append(Fruit(x: side * (reach + (r(j * 3 + 2) - 0.5) * 1.6), y: fruitY,
-                                        radius: (4.7 - 0.22 * Double(j)) * (0.86 + 0.26 * r(j * 3 + 3)),
-                                        ripeness: ripeness))
+                    fruits.append(Fruit(x: side * (reach + (r(j * 3 + 2) - 0.5) * 1.6), y: min(fruitY, lowest),
+                                        radius: radius, ripeness: ripeness))
                 }
                 fruitY += 4.6 + 2.6 * r(j * 3 + 5)
             }
-            if y <= height, !fruits.isEmpty { trusses.append(Truss(x: stemX(y), y: y, fruits: fruits)) }
+            let hangsAt = min(y, height)
+            if !fruits.isEmpty { trusses.append(Truss(x: stemX(hangsAt), y: hangsAt, fruits: fruits)) }
             grown += size
             if r(16) < 0.72 { side = -side }
             i += 1
