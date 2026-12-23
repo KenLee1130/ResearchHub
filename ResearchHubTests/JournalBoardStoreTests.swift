@@ -98,6 +98,11 @@ final class JournalBoardStoreTests: XCTestCase {
         XCTAssertEqual(digest.status(of: event("家教", at(9), at(10)), now: at(20)), .past, "日記沒有這一行：看不出有沒有做")
     }
 
+    func testCheckedUntimedLineWithTheSameTitleCounts() {
+        let digest = JournalDayDigest(text: "- [ ] 14:00–16:00 proposal\n- [x] proposal\n")
+        XCTAssertEqual(digest.state(of: event("proposal", at(14), at(16))), .done)
+    }
+
     func testLooseTodosListOpenOnesFirstAndSkipSessions() {
         XCTAssertEqual(JournalDayDigest(text: twoSessions).looseTodos.map(\.meta.cleanText), ["買菜", "回信"])
     }

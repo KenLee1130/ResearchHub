@@ -49,7 +49,8 @@ public nonisolated struct JournalDayDigest: Sendable {
         guard !title.isEmpty, let lines = linesByTitle[title] else { return .absent }
         let exact = FileSystemStore.plannedCleanText(for: event)
         let line = lines.first { $0.cleanText == exact } ?? lines.first(where: \.isTimed) ?? lines[0]
-        return line.isDone ? .done : .open
+        // 另外寫了一行同名、沒寫時間的待辦而且勾了，也算做完；勾的是另一個時段就不算
+        return line.isDone || lines.contains { !$0.isTimed && $0.isDone } ? .done : .open
     }
 
     /// 畫在行事曆上的狀態。過了沒做 = 時間過了、日記裡有這一行而且沒勾。
