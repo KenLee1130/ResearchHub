@@ -41,6 +41,8 @@ struct JournalView: View {
     @State private var commands = ClosureCommandHandler()
     /// 日記欄的 NSView：尋找列貼在它右上角（換天時編輯器會重建，不能拿編輯器當錨點）
     @State private var journalPaneView: NSView?
+    /// 在月、週檢視按了 ⌘F：等日記欄出現就打開尋找列
+    @State private var findWhenReady = false
     /// 每天更新過的筆記名稱
     @State private var noteUpdates: [Date: [String]] = [:]
     /// 事件編輯 sheet
@@ -113,10 +115,10 @@ struct JournalView: View {
         }
         .pageCommands(commands) { cmd in
             guard cmd == .find else { return false }
-            // 尋找列貼在日記欄上：從月、週檢視按就先切到日檢視，等版面出來再開
+            // 尋找列貼在日記欄上：從月、週檢視按就先切到日檢視，那一欄出現時再開
             guard page == .day else {
+                findWhenReady = true
                 show(.day)
-                DispatchQueue.main.async { _ = showFinder() }
                 return true
             }
             return showFinder()
@@ -142,6 +144,13 @@ struct JournalView: View {
             })
         AppContainer.shared.pageFinder.show(in: anchor, engine: engine)
         return true
+    }
+
+    private func journalPaneAppeared(_ view: NSView) {
+        journalPaneView = view
+        guard findWhenReady else { return }
+        findWhenReady = false
+        DispatchQueue.main.async { _ = showFinder() }   // 等它進視窗
     }
 
     // MARK: - 換檢視、換天
@@ -332,7 +341,7 @@ struct JournalView: View {
                 .init(id: "timeline", minWidth: DayTimelineView.minWidth, initialWidth: 380,
                       holdingPriority: .init(260), content: hosted(timelinePane)),
                 .init(id: "journal", minWidth: 360,
-                      content: hosted(journalPane.background(ViewProbe { journalPaneView = $0 }))),
+                      content: hosted(journalPane.background(ViewProbe(onView: journalPaneAppeared)))),
             ])
         }
     }

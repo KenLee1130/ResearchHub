@@ -1,0 +1,175 @@
+// 把日記的月／週／日檢視用範例資料畫成 PNG，改版面時拿來看樣子。平常略過；要產生時：
+//   TEST_RUNNER_JOURNAL_SNAPSHOTS=1 xcodebuild test … -only-testing:ResearchHubTests/JournalSnapshotTests
+// 圖存在測試的暫存資料夾，路徑印在測試紀錄裡（SNAPSHOT 開頭）。
+import XCTest
+import SwiftUI
+@testable import ResearchHub
+@testable import HubCore
+@testable import HubStore
+
+@MainActor
+final class JournalSnapshotTests: XCTestCase {
+    private let calendar = Calendar.current
+    private let locale = Locale(identifier: "zh_TW")
+    private let size = CGSize(width: 1180, height: 760)
+
+    override func setUp() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["JOURNAL_SNAPSHOTS"] != nil, "只有要看畫面時才跑")
+    }
+
+    func testMonth() throws {
+        let sample = try Sample(calendar: calendar)
+        try snapshot(board(.month, sample), "month", dark: true)
+        try snapshot(board(.month, sample), "month-light", dark: false)
+    }
+
+    func testWeek() throws {
+        let sample = try Sample(calendar: calendar)
+        try snapshot(board(.week, sample), "week", dark: true)
+        try snapshot(board(.week, sample), "week-light", dark: false)
+    }
+
+    func testDay() throws {
+        let sample = try Sample(calendar: calendar)
+        let day = sample.today
+        let digest = sample.store.dayDigest(on: day)
+        let todos = LibraryIndex.parse(sample.journal(day))
+        let timeline = DayTimelineView(
+            day: day, events: sample.events.events(on: day), todoLines: todos,
+            style: { SessionStyle(event: $0, status: digest.status(of: $0, now: .now), items: sample.items.file, tag: nil) },
+            onOpen: { _ in }, onSchedule: { _, _ in }, onRetime: { _, _, _ in })
+        for dark in [true, false] {
+            try snapshot(timeline.environment(sample.pomodoro), dark ? "day" : "day-light", dark: dark,
+                         size: CGSize(width: 420, height: 860))
+        }
+    }
+
+    func testPreviewAndIconPicker() throws {
+        let sample = try Sample(calendar: calendar)
+        let day = sample.today
+        let snapshotData = BoardSnapshot.make(dates: [day], shown: day...day, events: sample.events, store: sample.store,
+                                              items: sample.items, pomodoro: sample.pomodoro, notes: sample.notes, now: .now)
+        let card = DayPreviewCard(day: try XCTUnwrap(snapshotData.days.first), locale: locale, actions: sample.actions,
+                                  journalText: sample.journal(day), onShift: { _ in }, onOpenEvent: { _ in },
+                                  onOpenDay: {}, onClose: {})
+        try snapshot(card.frame(width: 310), "preview", dark: true, size: CGSize(width: 350, height: 460))
+        try snapshot(PlanIconPicker(name: "proposal", color: .purple, chosen: nil) { _ in }, "icons", dark: true,
+                     size: CGSize(width: 350, height: 330))
+    }
+
+    private func board(_ scale: PlanBoardView.Scale, _ sample: Sample) -> some View {
+        PlanBoardView(scale: scale, day: .constant(sample.today), actions: sample.actions, revision: 0,
+                      notes: sample.notes, locale: locale, onOpenEvent: { _ in }, onOpenDay: { _ in })
+            .environment(sample.events)
+            .environment(sample.store)
+            .environment(sample.pomodoro)
+    }
+
+    /// 放進螢幕外的視窗、讓 onAppear 跑完再畫
+    private func snapshot(_ view: some View, _ name: String, dark: Bool, size: CGSize? = nil) throws {
+        let size = size ?? self.size
+        let host = NSHostingView(rootView: view
+            .frame(width: size.width, height: size.height)
+            .background(JournalPalette.grid)
+            .environment(\.locale, locale))
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -4000, y: -4000), size: size),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        RunLoop.main.run(until: .now + 1)
+        let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: image)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("journal-snapshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(name + ".png")
+        try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: url)
+        print("SNAPSHOT", url.path)
+    }
+
+    /// 不推播、不出聲
+    private final class SilentSystem: PomodoroSystem {
+        func observeTermination(_ handler: @escaping @MainActor () -> Void) {}
+        func requestNotificationPermission() {}
+        func scheduleNotification(id: String, title: String, body: String, after seconds: Int) {}
+        func cancelNotification(id: String) {}
+        func notify(title: String, body: String) {}
+        func bringToFront() {}
+    }
+
+    // MARK: - 範例資料（放在暫存資料夾，不碰使用者的）
+
+    private struct Sample {
+        let root: URL
+        let store: FileSystemStore
+        let events: EventStore
+        let items: PlanItemStore
+        let pomodoro: PomodoroModel
+        let actions: PlanBoardActions
+        let notes: [Date: [String]]
+        let calendar: Calendar
+
+        var today: Date { calendar.startOfDay(for: .now) }
+
+        func journal(_ day: Date) -> String { store.journalURL(for: day).flatMap { FileSystemStore.safeRead($0) } ?? "" }
+
+        init(calendar: Calendar) throws {
+            self.calendar = calendar
+            root = try TestFixtures.makeTempDir()
+            let sync = LibrarySync()
+            store = FileSystemStore(noteLinks: NoteLinkIndex(), librarySync: sync)
+            store.setRoot(root)
+            events = EventStore(librarySync: sync)
+            events.configure(rootURL: root)
+            items = PlanItemStore(librarySync: sync)
+            items.configure(rootURL: root)
+            pomodoro = PomodoroModel(librarySync: sync, readingGate: ReadingGateStore(librarySync: sync), system: SilentSystem())
+            let store = store
+            actions = PlanBoardActions(events: events, store: store, items: items, history: UndoHistory(),
+                                       editJournal: { store.rewriteJournal(on: $0, $1) })
+            notes = [calendar.startOfDay(for: .now): ["bootstrap", "CFT 筆記"]]
+
+            func at(_ offset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+                let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: .now))!
+                return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+            }
+            let events = events
+            let list = items.add(titles: ["proposal", "讀 CFT 第 5 章", "準備講稿", "跑步"])
+            func place(_ item: PlanItem, _ offset: Int, _ hour: Double, _ hours: Double, done: Bool = false) {
+                let start = at(offset, 0).addingTimeInterval(hour * 3600)
+                let event = CalendarEvent(title: item.title, isAllDay: false, start: start, end: start.addingTimeInterval(hours * 3600),
+                                          planID: item.id, planTitle: item.title)
+                events.add(event)
+                store.addPlannedEvents([event])
+                if done { store.rewriteJournal(on: start) { FileSystemStore.settingPlannedEvent(event, done: true, in: $0) } }
+            }
+            place(list[0], -3, 9, 3, done: true); place(list[0], -2, 10, 2); place(list[0], 0, 9, 2, done: true)
+            place(list[0], 0, 20, 2); place(list[0], 1, 9, 3); place(list[0], 2, 14, 4)
+            place(list[1], -2, 14, 2, done: true); place(list[1], 0, 10, 3); place(list[1], 1, 10, 1); place(list[1], 3, 9, 1.5)
+            place(list[2], 0, 10.5, 1); place(list[2], 1, 10.5, 4); place(list[2], 6, 15, 2)
+            place(list[3], -1, 18, 1, done: true); place(list[3], 1, 18, 0.5)
+            events.add(CalendarEvent(title: "家教", isAllDay: false, start: at(-1, 13), end: at(-1, 15)))
+            events.add(CalendarEvent(title: "口試", isAllDay: true, start: at(1, 0), end: at(1, 0)))
+            store.appendTodoLine("買菜", on: at(0, 0))
+            store.appendTodoLine("回審稿信 @est(1h)", on: at(0, 0))
+            store.rewriteJournal(on: at(0, 0)) { $0 + "\n- [x] 倒垃圾\n\n今天把 crossing equation 推完了，比想像中順。\n" }
+            store.appendTodoLine("寄報名表", on: at(2, 0))
+
+            func focus(_ offset: Int, _ hour: Int, _ minute: Int, _ minutes: Int) -> PomodoroSession {
+                let start = at(offset, hour, minute)
+                return PomodoroSession(date: start.addingTimeInterval(Double(minutes) * 60), minutes: minutes,
+                                       plan: "proposal", done: "", startedAt: start)
+            }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let sessions = [focus(-3, 9, 0, 25), focus(-3, 9, 30, 25), focus(-2, 14, 0, 50), focus(0, 9, 5, 25),
+                            focus(0, 9, 35, 25), focus(0, 10, 5, 40), focus(0, 13, 0, 110)]
+            let url = root.appendingPathComponent("Pomodoro/pomodoro.json")
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try encoder.encode(sessions).write(to: url)
+            pomodoro.configure(rootURL: root)
+        }
+    }
+}
