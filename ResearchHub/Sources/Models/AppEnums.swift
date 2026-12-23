@@ -19,6 +19,18 @@ extension AppTab {
         case .ledger: Image("TabIcons/ledger")
         }
     }
+
+    /// 名稱的「圓篆」字樣（Assets.xcassets/TabTitles）：自己畫的圓頭篆書風格，只有中文、只有這五個分頁。
+    /// 分頁改名時字樣要跟著重畫。
+    var totemTitle: Image {
+        switch self {
+        case .home: Image("TabTitles/home")
+        case .notes: Image("TabTitles/notes")
+        case .papers: Image("TabTitles/papers")
+        case .journal: Image("TabTitles/journal")
+        case .ledger: Image("TabTitles/ledger")
+        }
+    }
 }
 
 enum AppAppearance: String, CaseIterable, Identifiable {

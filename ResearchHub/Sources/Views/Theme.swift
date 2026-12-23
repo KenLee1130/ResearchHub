@@ -107,6 +107,14 @@ enum InkPalette {
 enum BrandPalette {
     static let green = Color(hex: 0x14524C)
     static let cream = Color(hex: 0xF0EEE4)
+
+    /// 立體字的漸層：同色系，上亮下暗。深色底用提亮的綠，淺色底以 logo 綠為中心。
+    static func raised(_ scheme: ColorScheme) -> LinearGradient {
+        let colors = scheme == .dark
+            ? [Color(hex: 0xA6E6DA), Color(hex: 0x4FB3A5), Color(hex: 0x1F7A70)]
+            : [Color(hex: 0x2E8C80), green, Color(hex: 0x0D3B36)]
+        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    }
 }
 
 // MARK: - 套用

@@ -3,59 +3,66 @@ import AppKit
 import SwiftUI
 import HubCore
 
-/// Mac 側欄的分頁列：圖騰圖示＋名稱。
-/// 選到的那一列底是 logo 綠，圖示和字用米白；沒選到時，深色模式的圖示用米白、淺色模式用 logo 綠。
-/// 底色自己畫（listRowBackground），系統的選取底色關掉（見 NativeSelectionHidden），
-/// 所以視窗在不在前景都是同一個綠。
+/// Mac 側欄的分頁列：圖騰圖示＋名稱，左右置中。
+/// 選到的那一列放大、換成漸層的綠並浮起來（不畫底色）；列高固定，切換時其他列不會跳。
+/// 系統的選取底色關掉（見 NativeSelectionHidden）。
 struct SidebarTabLabel: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     let item: AppTab
     let selected: Bool
     /// 側欄拉到很窄時只留圖示
     let compact: Bool
 
+    private static let rowHeight: CGFloat = 30
+
     var body: some View {
-        Label {
-            if !compact {
-                Text(item.title).foregroundStyle(selected ? BrandPalette.cream : Color.primary)
-            }
-        } icon: {
+        HStack(spacing: selected ? 10 : 9) {
             item.totemIcon
                 .resizable()
                 .scaledToFit()
-                .frame(width: 20, height: 20)
-                .foregroundStyle(selected || colorScheme == .dark ? BrandPalette.cream : BrandPalette.green)
+                .frame(width: selected ? 26 : 21, height: selected ? 26 : 21)
+            if !compact { title }
         }
-        .background(NativeSelectionHidden(selected: selected))
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(selected ? BrandPalette.green : .clear)
-                .padding(.horizontal, 10)
-        )
+        .foregroundStyle(ink)
+        .shadow(color: .black.opacity(selected ? (colorScheme == .dark ? 0.7 : 0.25) : 0), radius: 1.5, y: 2)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.rowHeight)
+        .contentShape(Rectangle())
+        .background(NativeSelectionHidden())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(item.title))
+    }
+
+    private var ink: AnyShapeStyle {
+        if selected { return AnyShapeStyle(BrandPalette.raised(colorScheme)) }
+        return colorScheme == .dark ? AnyShapeStyle(BrandPalette.cream) : AnyShapeStyle(.primary)
+    }
+
+    /// 中文介面用自己畫的圓篆字樣，其他語言用系統圓體
+    @ViewBuilder
+    private var title: some View {
+        if locale.language.languageCode == .chinese {
+            item.totemTitle
+                .resizable()
+                .scaledToFit()
+                .frame(height: selected ? 20 : 16)
+        } else {
+            Text(item.title)
+                .font(.system(size: selected ? 19 : 15, weight: selected ? .bold : .medium, design: .rounded))
+                .lineLimit(1)
+        }
     }
 }
 
-/// 關掉側欄清單的系統選取底色（前景時是強調色、背景時是灰色，會蓋在自己畫的底色上）。
+/// 關掉側欄清單的系統選取底色（前景時是強調色、背景時是灰色）。
 /// 只是不畫，選取本身照舊：點選、鍵盤 ↑↓ 都不受影響。
 /// SwiftUI 沒有對應的 API，只能從列裡往上找到底層的 NSTableView；找不到就維持系統的樣子。
-/// 選到的那一列順便改用深色外觀：「筆記」的展開箭頭是系統畫的，淺色模式下在綠底上會看不見。
 private struct NativeSelectionHidden: NSViewRepresentable {
-    let selected: Bool
-
-    func makeNSView(context: Context) -> Probe {
-        let probe = Probe()
-        probe.selected = selected
-        return probe
-    }
-
-    func updateNSView(_ probe: Probe, context: Context) {
-        probe.selected = selected
-        probe.apply()
-    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ probe: Probe, context: Context) { probe.apply() }
 
     final class Probe: NSView {
-        var selected = false
-
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
@@ -65,12 +72,7 @@ private struct NativeSelectionHidden: NSViewRepresentable {
 
         func apply() {
             var view = superview
-            while let current = view, !(current is NSTableView) {
-                if let row = current as? NSTableRowView {
-                    row.appearance = selected ? NSAppearance(named: .darkAqua) : nil
-                }
-                view = current.superview
-            }
+            while let current = view, !(current is NSTableView) { view = current.superview }
             guard let table = view as? NSTableView, table.selectionHighlightStyle != .none else { return }
             table.selectionHighlightStyle = .none
         }
