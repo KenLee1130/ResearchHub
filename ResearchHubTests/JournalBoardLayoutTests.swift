@@ -1,0 +1,241 @@
+// 日記月／週／日檢視的純計算：重疊色塊的形狀與排字、番茄藤、圖示、要排的事清單。
+import XCTest
+import AppKit
+@testable import ResearchHub
+@testable import HubCore
+
+final class JournalBoardLayoutTests: XCTestCase {
+    private let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        return c
+    }()
+
+    private func at(_ h: Int, _ m: Int = 0, day: Int = 17) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))!
+    }
+
+    private func event(_ title: String, _ start: Date, _ end: Date, plan: UUID? = nil) -> CalendarEvent {
+        CalendarEvent(title: title, isAllDay: false, start: start, end: end, planID: plan, planTitle: plan == nil ? nil : title)
+    }
+
+    private func layout(_ events: [CalendarEvent]) -> DayTimelineLayout {
+        // 08–22 共 14 小時，一小時 40 點
+        DayTimelineLayout.make(day: at(0), events: events, availableHeight: 560, calendar: calendar)
+    }
+
+    // MARK: - 重疊
+
+    func testBlockWithoutOverlapFillsTheWholeWidth() {
+        XCTAssertEqual(layout([event("讀書", at(9), at(11))]).blocks[0].pieces,
+                       [.init(top: 0, bottom: 80, left: 0, right: 1)])
+    }
+
+    func testOverlappingBlocksNarrowOnlyWhileTheyOverlap() {
+        let blocks = layout([event("長", at(9), at(13)), event("短", at(10), at(11))]).blocks
+        XCTAssertEqual(blocks[0].pieces, [
+            .init(top: 0, bottom: 40, left: 0, right: 1),
+            .init(top: 40, bottom: 80, left: 0, right: 0.5),
+            .init(top: 80, bottom: 160, left: 0, right: 1),
+        ])
+        XCTAssertEqual(blocks[1].pieces, [.init(top: 0, bottom: 40, left: 0.5, right: 1)])
+    }
+
+    /// 任何時刻，同時存在的色塊左右不相交
+    func testPiecesNeverCoverEachOther() {
+        let blocks = layout([
+            event("a", at(9), at(12)), event("b", at(9, 30), at(10, 30)), event("c", at(10), at(14)),
+            event("d", at(11), at(11, 30)), event("e", at(12), at(13)),
+        ]).blocks
+        for y in stride(from: 1.0, to: 560, by: 4) {
+            let spans = blocks.flatMap { block in
+                block.pieces.filter { block.y + $0.top <= y && y < block.y + $0.bottom }.map { ($0.left, $0.right) }
+            }
+            .sorted { $0.0 < $1.0 }
+            for (left, right) in zip(spans, spans.dropFirst()) {
+                XCTAssertLessThanOrEqual(left.1, right.0 + 1e-9, "y = \(y)")
+            }
+        }
+    }
+
+    func testWeekSharesOneHourScale() {
+        let early = event("早課", at(6), at(7), plan: nil)
+        let late = event("聚餐", at(22, day: 18), at(23, day: 18))
+        let week = DayTimelineLayout.week(
+            days: [at(0), at(0, day: 18)], events: { self.calendar.isDate($0, inSameDayAs: self.at(0)) ? [early] : [late] },
+            availableHeight: 900, calendar: calendar)
+        XCTAssertEqual(week.map(\.startHour), [6, 6])
+        XCTAssertEqual(week.map(\.endHour), [23, 23])
+        XCTAssertEqual(week[0].pointsPerHour, week[1].pointsPerHour)
+    }
+
+    func testSlotSnapsAndStaysInsideTheAxis() {
+        let layout = layout([])
+        XCTAssertEqual(layout.slot(at: 43, minutes: 120).start, at(9), "9:04 → 9:00")
+        XCTAssertEqual(layout.slot(at: 555, minutes: 120).start, at(20), "放在最底下：整段往上推到 22:00 前結束")
+        XCTAssertEqual(layout.slot(at: -30, minutes: 60).start, at(8))
+    }
+
+    // MARK: - 形狀與字
+
+    func testOutlineOfStepShapeIsAClosedRightAngledPath() {
+        let blocks = layout([event("長", at(9), at(13)), event("短", at(10), at(11))]).blocks
+        let corners = TimelineBlockShape.outline(blocks[0].pieces, width: 100)
+        XCTAssertEqual(corners.count, 8, "凹進去一塊的矩形有 8 個角")
+        for (a, b) in zip(corners, corners.dropFirst() + corners.prefix(1)) {
+            XCTAssertTrue(abs(a.x - b.x) < 1e-6 || abs(a.y - b.y) < 1e-6, "每條邊都是水平或垂直")
+        }
+    }
+
+    private func text(_ pieces: [DayTimelineLayout.Piece], title: String = "讀論文", width: Double) -> TimelineBlockShape.TextPlacement? {
+        TimelineBlockShape.text(title: title, range: "09:00–11:00", start: "09:00", pieces: pieces, width: width,
+                                isShort: false, measure: { Double($0.count) * 12 })
+    }
+
+    func testTextStaysInsideTheBlock() throws {
+        for width in stride(from: 24.0, through: 300, by: 12) {
+            for height in stride(from: 12.0, through: 200, by: 8) {
+                guard let placed = text([.init(top: 0, bottom: height, left: 0, right: 1)], width: width) else { continue }
+                XCTAssertGreaterThanOrEqual(placed.frame.x, 0)
+                XCTAssertGreaterThanOrEqual(placed.frame.y, 0)
+                XCTAssertLessThanOrEqual(placed.frame.x + placed.frame.width, width + 0.001, "\(width)×\(height)")
+                XCTAssertLessThanOrEqual(placed.frame.y + placed.frame.height, height + 0.001, "\(width)×\(height)")
+            }
+        }
+    }
+
+    func testNarrowTallBlockUsesUprightText() throws {
+        let placed = try XCTUnwrap(text([.init(top: 0, bottom: 120, left: 0, right: 1)], width: 26))
+        guard case .upright(let units) = placed.style else { return XCTFail("應該直排，實際是 \(placed.style)") }
+        XCTAssertEqual(units.prefix(3), ["讀", "論", "文"])
+    }
+
+    // MARK: - 番茄藤
+
+    private func stretch(_ start: Date, _ end: Date, live: Bool = false) -> TomatoVine.Stretch {
+        .init(start: start, end: end, isLive: live)
+    }
+
+    private func fruits(_ shape: TomatoVine.Shape) -> [TomatoVine.Fruit] { shape.trusses.flatMap(\.fruits) }
+
+    func testShortRestKeepsOnePlantAndLongRestStartsAnother() {
+        XCTAssertEqual(TomatoVine.plants(from: [stretch(at(9), at(9, 25)), stretch(at(9, 35), at(10))]).count, 1)
+        XCTAssertEqual(TomatoVine.plants(from: [stretch(at(9), at(9, 25)), stretch(at(10), at(10, 25))]).count, 2)
+    }
+
+    func testOneRedFruitPer25Minutes() {
+        let plants = TomatoVine.plants(from: [stretch(at(9), at(10, 40))])
+        let shape = TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+        XCTAssertEqual(fruits(shape).filter { $0.ripeness >= 1 }.count, 4, "100 分鐘 = 4 顆")
+    }
+
+    func testGrowingDoesNotRearrangeWhatIsAlreadyThere() {
+        func grown(_ minute: Int) -> TomatoVine.Shape {
+            let plants = TomatoVine.plants(from: [stretch(at(9), at(9).addingTimeInterval(Double(minute) * 60), live: true)])
+            return TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+        }
+        let before = fruits(grown(60)).filter { $0.ripeness >= 1 }, after = fruits(grown(90)).filter { $0.ripeness >= 1 }
+        XCTAssertEqual(before.count, 2)
+        XCTAssertEqual(before.map(\.x), after.prefix(2).map(\.x))
+        XCTAssertEqual(before.map(\.y), after.prefix(2).map(\.y))
+    }
+
+    func testNoFocusNoPlant() {
+        XCTAssertTrue(TomatoVine.plants(from: []).isEmpty)
+    }
+
+    // MARK: - 圖示
+
+    func testIconGuess() {
+        XCTAssertEqual(PlanIcon.guess(from: "寫 proposal"), .symbol(.pen))
+        XCTAssertEqual(PlanIcon.guess(from: "跑步"), .symbol(.run))
+        XCTAssertEqual(PlanIcon.guess(from: "跑模擬"), .symbol(.code))
+        XCTAssertEqual(PlanIcon.guess(from: "準備講稿"), .symbol(.slide))
+        XCTAssertEqual(PlanIcon.guess(from: "xyz"), .firstCharacter)
+        XCTAssertEqual(PlanIcon.firstCharacter.text(for: "xyz"), "X")
+    }
+
+    func testIconRoundTripsThroughTheFile() {
+        let icons: [PlanIcon] = [.firstCharacter, .custom("🧪"), .custom("👩‍🏫")] + PlanIcon.Symbol.allCases.map(PlanIcon.symbol)
+        for icon in icons { XCTAssertEqual(PlanIcon(rawValue: icon.rawValue), icon) }
+        XCTAssertNil(PlanIcon(rawValue: "  "))
+    }
+
+    @MainActor func testEverySymbolExistsInTheSystem() {
+        for symbol in PlanIcon.Symbol.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: symbol.systemName, accessibilityDescription: nil), symbol.systemName)
+        }
+    }
+
+    // MARK: - 要排的事
+
+    private func rows(_ file: PlanItemsFile, _ events: [CalendarEvent], done: Set<UUID> = []) -> [PlanListRow] {
+        PlanListRow.rows(file: file, events: events, shown: at(0, day: 13)...at(0, day: 19), today: at(12),
+                         isDone: { done.contains($0.id) }, calendar: calendar)
+    }
+
+    func testHoursAreSummedFromThePlacedSessions() {
+        var file = PlanItemsFile()
+        let item = PlanItem(title: "proposal", colorHex: "#8B7CF6")
+        file.items = [item]
+        let monday = event("proposal", at(9, day: 14), at(11, day: 14), plan: item.id)
+        let row = rows(file, [monday, event("proposal", at(14, day: 18), at(17, day: 18), plan: item.id),
+                              event("proposal", at(9, day: 25), at(10, day: 25), plan: item.id)], done: [monday.id])[0]
+        XCTAssertEqual(row.sessionCount, 3)
+        XCTAssertEqual(row.totalMinutes, 360)
+        XCTAssertEqual(row.shownMinutes, 300, "下週那段不算在這一週")
+        XCTAssertEqual(row.doneMinutes, 120)
+    }
+
+    func testReturnedSessionsNoLongerCount() {
+        var file = PlanItemsFile()
+        let item = PlanItem(title: "proposal", colorHex: "#8B7CF6")
+        let missed = event("proposal", at(9, day: 14), at(11, day: 14), plan: item.id)
+        file.items = [item]
+        file.returned = [missed.id]
+        XCTAssertEqual(rows(file, [missed])[0].totalMinutes, 0)
+    }
+
+    func testPlansAppearUntilTheyAreOverOrHidden() {
+        let plan = UUID()
+        let upcoming = event("期中考", at(9, day: 18), at(10, day: 18), plan: plan)
+        let over = event("舊的", at(9, day: 10), at(10, day: 10), plan: UUID())
+        XCTAssertEqual(rows(PlanItemsFile(), [upcoming, over]).map(\.title), ["期中考"])
+        var file = PlanItemsFile()
+        file.hidden = [plan]
+        XCTAssertTrue(rows(file, [upcoming]).isEmpty)
+    }
+
+    func testPastedLinesBecomeItems() {
+        XCTAssertEqual(PlanItemsFile.titles(from: "- [ ] proposal\n\n2. 讀 CFT 第 5 章\n• 3D 圖\n"), ["proposal", "讀 CFT 第 5 章", "3D 圖"])
+    }
+
+    func testFileToleratesMissingFields() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = try decoder.decode(PlanItemsFile.self, from: Data(#"{"items":[{"title":"讀書"}]}"#.utf8))
+        XCTAssertEqual(file.items.map(\.title), ["讀書"])
+        XCTAssertNil(file.items[0].icon)
+        XCTAssertTrue(file.returned.isEmpty)
+    }
+
+    func testMonthDropTakesTheFirstFreeSlot() {
+        let busy = [event("a", at(9), at(10)), event("b", at(10, 30), at(12))]
+        XCTAssertEqual(PlanPlacement.firstFreeStart(on: at(0), minutes: 60, events: busy, calendar: calendar), at(12))
+        XCTAssertEqual(PlanPlacement.firstFreeStart(on: at(0), minutes: 30, events: busy, calendar: calendar), at(10))
+    }
+
+    // MARK: - 週日開頭
+
+    @MainActor func testWeekAndMonthStartOnSunday() {
+        var calendar = calendar
+        calendar.firstWeekday = 2   // 系統設成週一開頭也一樣
+        let week = calendar.sundayWeek(containing: at(12))
+        XCTAssertEqual(week.map { calendar.component(.weekday, from: $0) }, Array(1...7))
+        XCTAssertEqual(week.first, at(0, day: 13))
+        let month = calendar.sundayMonthGrid(for: at(12))
+        XCTAssertEqual(month.count, 35)
+        XCTAssertEqual(calendar.component(.weekday, from: month[0]), 1)
+        XCTAssertTrue(month.contains(at(0, day: 31)))
+    }
+}

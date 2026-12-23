@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(AppKit)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// App 外觀主題。
 ///
@@ -100,6 +105,59 @@ enum InkPalette {
         case .panel: "#17171C"
         case .overlay: "#1E1E24"
         }
+    }
+}
+
+/// 日記三種檢視（月／週／日）共用的顏色與圓角。只在這裡定義，換 app 主題時改這一段就好。
+enum JournalPalette {
+    /// 月曆格子與時間軸的底。圖案描邊、色塊都壓在它上面，所以要是不透明的實色
+    static let grid = Color(light: 0xFFFFFF, dark: 0x08080A)
+    /// 清單、日期列的底
+    static let side = Color(light: 0xF4F3F7, dark: 0x121216)
+    static let line = Color(light: 0xE2DEEF, dark: 0x2A2A31)
+    /// 過去時間的斜線
+    static let hatch = Color(light: 0x1B1726, dark: 0xFFFFFF, lightOpacity: 0.14, darkOpacity: 0.19)
+    /// 「現在」那條橫線（跟番茄的顏色分開）
+    static let now = Color(light: 0x1F6FD6, dark: 0x6CB2FF)
+    /// 番茄藤與它攀的直線：logo 的綠
+    static let vine = Color(hex: 0x14524C)
+    /// 月曆小番茄的蒂頭
+    static let leaf = Color(light: 0x57A65A, dark: 0x4B9A52)
+    /// 過了沒做的提醒
+    static let missed = Color(light: 0xD02F4B, dark: 0xFF6B81)
+
+    private static let unripe = Color(light: 0x4F9E3A, dark: 0x8FD14F)
+    private static let turning = Color(light: 0xD9A013, dark: 0xFFD23F)
+    private static let ripe = Color(light: 0xDC3B36, dark: 0xF2544C)
+
+    /// 番茄進度的顏色：綠 → 黃 → 紅，`progress` 是 0…1
+    static func ripeness(_ progress: Double) -> Color {
+        let p = min(max(progress, 0), 1)
+        return p < 0.5 ? unripe.mix(with: turning, by: p * 2) : turning.mix(with: ripe, by: p * 2 - 1)
+    }
+
+    nonisolated static let blockRadius: CGFloat = 7
+
+    /// Apple 原生的連續圓角矩形
+    nonisolated static func rounded(_ radius: CGFloat = blockRadius) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+}
+
+extension Color {
+    /// 淺色／深色外觀各一個顏色
+    init(light: UInt32, dark: UInt32, lightOpacity: Double = 1, darkOpacity: Double = 1) {
+        #if canImport(AppKit)
+        let lightColor = NSColor(Color(hex: light).opacity(lightOpacity))
+        let darkColor = NSColor(Color(hex: dark).opacity(darkOpacity))
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? darkColor : lightColor
+        })
+        #else
+        let lightColor = UIColor(Color(hex: light).opacity(lightOpacity))
+        let darkColor = UIColor(Color(hex: dark).opacity(darkOpacity))
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? darkColor : lightColor })
+        #endif
     }
 }
 

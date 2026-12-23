@@ -188,6 +188,7 @@ public final class FileSystemStore {
     | Path | Contents |
     |---|---|
     | `events.json` | Calendar events + tags: `{tags: [{id,name,colorHex}], events: [{id,title,notes,isAllDay,start,end,tagID,planID?,planTitle?,repeat?}]}`. `repeat` is optional: `{frequency: "daily"|"weekly"|"monthly"|"yearly", interval?: 1, until?: date, skip?: [date]}` — the stored `start`/`end` are the first occurrence and the app expands the rest (a monthly event on the 31st skips shorter months; `until` is inclusive; `skip` lists days whose occurrence is cancelled). `planID`/`planTitle` are optional and only present on events created by the app's "Plan" feature (one goal such as an exam split into several timed sessions): every session of the same goal shares a `planID`, and `planTitle` is the goal name. Agents may create plans the same way — pick one UUID, give each session a title like `期中考 複習 1/5`, and avoid existing events. Deleting a plan removes every event with that `planID`. |
+    | `plan-items.json` | The diary's "to schedule" list: `{items: [{id,title,colorHex?,icon?,createdAt?,redo?}], icons: {name: icon}, hidden: [planID], returned: [eventID]}`. An item's `id` is the `planID` of every event placed from it, so its hours are summed from `events.json` — never estimated up front. `icon` is one of `pen book slide check code chart mail people run cart cup home`, `text` (first character of the title) or any single emoji/character; omitted = chosen from the title. `icons` does the same for events that are not on the list. `hidden` plans are left off the list; `returned` events were missed and sent back (`redo` counts them). To add something to schedule, append `{ "title": "…" }`. |
     | `todos.json` | Inbox tasks + trash: `{todos: [{id,text,createdAt,done,completedAt}], trash: [{id,text,occurrences,trashedAt,reason}]}` |
     | `claude/insights.json` | AI-written note shown on the home screen: `{updatedAt, message, schedule}`. `schedule` lines in the form `HH:MM–HH:MM task` can be turned into calendar events by the user with one click. |
     | `journal-meta.json` | Per-day journal annotations written by AI agents, keyed by `yyyy-MM-dd`: `{"2026-10-11": {kind: "log" | "reflective", mood: -2..2, themes: [..]}}`. The app classifies days itself (todo-heavy = log, prose with feelings = reflective); a `kind` here overrides it. `mood`/`themes` only come from this file — fill them in while writing `claude/insights.json`. The app never writes this file. |
@@ -693,6 +694,31 @@ public final class FileSystemStore {
         return result
     }
 
+    /// 一天日記的待辦整理成行事曆要問的事（哪一段做了、哪些待辦還沒排）。檔案沒變就用索引裡的，不重讀。
+    public func dayDigest(on day: Date) -> JournalDayDigest {
+        JournalDayDigest(journalURL(for: day).flatMap { LibraryIndex.shared.todoLines(in: $0) } ?? [])
+    }
+
+    /// 改寫某天的日記：`change` 收目前內容、回新的內容；回 nil 或沒變就不寫。
+    /// 那天正開在編輯器裡時不要用（會跟編輯器的自動存檔搶檔案）。檔案還在 iCloud 上沒下載完也不寫。
+    @discardableResult
+    public func rewriteJournal(on day: Date, _ change: (String) -> String?) -> Bool {
+        guard let url = journalURL(for: day) else { return false }
+        let content: String
+        switch LibraryFileRead.read(url) {
+        case .data(let data):
+            guard let text = String(data: data, encoding: .utf8) else { return false }
+            content = text
+        case .missing: content = ""
+        case .notDownloaded: return false
+        }
+        guard let updated = change(content), updated != content else { return false }
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard (try? updated.write(to: url, atomically: true, encoding: .utf8)) != nil else { return false }
+        noteLocalWrite(url)
+        return true
+    }
+
     /// 這組已勾掉的待辦文字裡，有沒有對應這個事件的（剝掉時間前綴後標題相同）。
     public static func isEventDone(_ event: CalendarEvent, doneTexts: Set<String>) -> Bool {
         let title = event.title.trimmingCharacters(in: .whitespaces)
@@ -702,9 +728,9 @@ public final class FileSystemStore {
 
     /// 這個事件（含重複事件的實例）在當天日記裡對應的待辦是否已勾掉 → 行事曆上畫刪除線。
     /// 比對的是標題：待辦前面若有「HH:mm–HH:mm 」時間範圍先剝掉（規劃寫進去的那行就是這格式；
-    /// 事件時間後來改了也還認得），剩下的文字等於事件標題就算。
+    /// 事件時間後來改了也還認得），剩下的文字等於事件標題就算；同名的有好幾行時先挑時刻一樣的。
     public func isPlannedEventDone(_ event: CalendarEvent, calendar: Calendar = .current) -> Bool {
-        Self.isEventDone(event, doneTexts: doneTodoTexts(on: calendar.startOfDay(for: event.start)))
+        dayDigest(on: calendar.startOfDay(for: event.start)).state(of: event) == .done
     }
 
     /// 改了事件（時間、標題、換天）→ 日記裡對應的規劃行跟著改：勾選狀態與其他標記保留，
@@ -716,7 +742,7 @@ public final class FileSystemStore {
         let newDay = calendar.startOfDay(for: new.start)
         guard let oldURL = journalURL(for: oldDay), let content = Self.safeRead(oldURL) else { return }
         var lines = content.components(separatedBy: "\n")
-        guard let i = Self.plannedLineIndex(title: old.title, in: lines) else { return }
+        guard let i = Self.plannedLineIndex(of: old, in: lines) else { return }
         let oldLine = lines[i]
         let newLine = Self.retimedPlannedLine(oldLine, to: new)
         guard newLine != oldLine || oldDay != newDay else { return }
@@ -753,20 +779,11 @@ public final class FileSystemStore {
         guard old.repeatRule == nil, new.repeatRule == nil,
               calendar.isDate(old.start, inSameDayAs: new.start) else { return nil }
         var lines = text.components(separatedBy: "\n")
-        guard let i = plannedLineIndex(title: old.title, in: lines) else { return nil }
+        guard let i = plannedLineIndex(of: old, in: lines) else { return nil }
         let newLine = retimedPlannedLine(lines[i], to: new)
         guard newLine != lines[i] else { return nil }
         lines[i] = newLine
         return normalizingPlan(lines).joined(separator: "\n")
-    }
-
-    /// 標題（剝掉前面的時段後）等於事件標題的那一行待辦
-    private static func plannedLineIndex(title: String, in lines: [String]) -> Int? {
-        let title = title.trimmingCharacters(in: .whitespaces)
-        return lines.firstIndex { line in
-            guard let body = todoBody(of: line.trimmingCharacters(in: .whitespaces)) else { return false }
-            return strippingTimeRange(TodoMeta.parse(body).cleanText) == title
-        }
     }
 
     /// 原本的勾選狀態 + 新時間與標題 + 重算的 @est + 原本其他標記
@@ -790,7 +807,7 @@ public final class FileSystemStore {
         guard !event.isAllDay, event.repeatRule == nil,
               calendar.startOfDay(for: event.start) >= calendar.startOfDay(for: .now),
               let url = journalURL(for: event.start), let content = Self.safeRead(url),
-              let updated = JournalEventSync.unscheduling(title: event.title, in: content),
+              let updated = JournalEventSync.unscheduling(event, in: content),
               (try? updated.write(to: url, atomically: true, encoding: .utf8)) != nil else { return false }
         noteLocalWrite(url)
         return true
@@ -813,7 +830,7 @@ public final class FileSystemStore {
     }
 
     /// 檔首的規劃段已經沒有待辦行 → 把那段（含 `---` 與空行）收掉。
-    static func removingEmptyPlannedSection(_ lines: [String]) -> [String] {
+    nonisolated static func removingEmptyPlannedSection(_ lines: [String]) -> [String] {
         guard let rule = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }),
               lines[..<rule].allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return lines }
         var rest = Array(lines[(rule + 1)...])

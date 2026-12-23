@@ -176,12 +176,17 @@
     font: inherit; padding: 0 3px; opacity: 0.7;
   }
   .badge-pomo button:hover { opacity: 1; }
+  /* 番茄進度：綠 → 黃 → 紅（見 pomoRipeness） */
+  :root { --ripe-start: #4f9e3a; --ripe-mid: #d9a013; --ripe-end: #dc3b36; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ripe-start: #8fd14f; --ripe-mid: #ffd23f; --ripe-end: #f2544c; }
+  }
   .pomo-track { display: inline-flex; gap: 2px; margin: 0 3px; vertical-align: -1px; }
   .pomo-cell {
-    width: 9px; height: 7px; border-radius: 2px;
-    background: rgba(216,90,48,0.28);
+    flex: none; width: 9px; height: 7px; border-radius: 2px;
+    background: rgba(127,127,127,0.28);
   }
-  .pomo-cell.filled { background: #d85a30; }
+  .pomo-cell.filled { background: var(--pomo-ripe, #dc3b36); }
   .pomo-count { font-size: 0.9em; opacity: 0.8; margin-right: 2px; }
   .marker-hidden { display: none; }
   /* 底部浮動提示（例如：含 @due 的待辦請從 /list 刪除） */
@@ -1141,6 +1146,13 @@
   }
 
   // 🍅 + 分段進度條 + k/n + −/＋
+  /// 進度 0…1 → 綠、黃、紅（跟 app 的 JournalPalette.ripeness 同一組顏色）
+  function pomoRipeness(p) {
+    p = Math.min(Math.max(p, 0), 1);
+    return p < 0.5
+      ? "color-mix(in srgb, var(--ripe-mid) " + Math.round(p * 200) + "%, var(--ripe-start))"
+      : "color-mix(in srgb, var(--ripe-end) " + Math.round(p * 200 - 100) + "%, var(--ripe-mid))";
+  }
   function pomoBadgeDom(estMin, done, blockBase) {
     const wrap = document.createElement("span");
     wrap.className = "marker-badge badge-pomo";
@@ -1162,6 +1174,7 @@
       : Math.max(done, 1);
     const track = document.createElement("span");
     track.className = "pomo-track";
+    track.style.setProperty("--pomo-ripe", pomoRipeness(done / total));
     const shown = Math.min(total, 10);   // 太多顆時格子最多 10，數字仍準確
     for (let i = 0; i < shown; i++) {
       const cell = document.createElement("span");
