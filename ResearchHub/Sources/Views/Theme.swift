@@ -103,6 +103,12 @@ enum InkPalette {
     }
 }
 
+/// logo 的兩個顏色。深綠在深色底上太暗（對比約 2:1），所以深色模式只拿它當色塊，線條和字用米白。
+enum BrandPalette {
+    static let green = Color(hex: 0x14524C)
+    static let cream = Color(hex: 0xF0EEE4)
+}
+
 // MARK: - 套用
 
 private struct SurfaceModifier: ViewModifier {

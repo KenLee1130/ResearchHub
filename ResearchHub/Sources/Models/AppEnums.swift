@@ -8,6 +8,17 @@ import HubCore
 extension AppTab {
     /// 顯示名稱（會走本地化；rawValue 仍是中文，作為字串目錄的 key）。
     var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+
+    /// Mac 側欄用的圖騰圖示（Assets.xcassets/TabIcons，單色範本圖，顏色由使用處決定）。
+    var totemIcon: Image {
+        switch self {
+        case .home: Image("TabIcons/home")
+        case .notes: Image("TabIcons/notes")
+        case .papers: Image("TabIcons/papers")
+        case .journal: Image("TabIcons/journal")
+        case .ledger: Image("TabIcons/ledger")
+        }
+    }
 }
 
 enum AppAppearance: String, CaseIterable, Identifiable {

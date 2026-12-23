@@ -290,11 +290,11 @@ struct RootView: View {
                                 sidebarRow(node)
                             }
                         } label: {
-                            Label(item.title, systemImage: item.icon)
+                            SidebarTabLabel(item: item, selected: (tab ?? .home) == item, compact: sidebarCompact)
                                 .tag(item)
                         }
                     } else {
-                        sidebarLabel(item.title, icon: item.icon)
+                        SidebarTabLabel(item: item, selected: (tab ?? .home) == item, compact: sidebarCompact)
                             .help(item.title)
                             .tag(item)
                     }
