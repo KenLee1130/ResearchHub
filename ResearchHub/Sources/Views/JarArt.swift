@@ -267,8 +267,13 @@ struct JarGraphic: View {
                             Rectangle().fill(kind.fill.opacity(0.35))
                             Rectangle().fill(kind.fill).frame(height: solidHeight)
                                 .overlay(alignment: .top) {
+                                    // 分界線：已買／還沒買。深色罐色＋一條亮線，深色、淺色模式都看得到
                                     if solidHeight > 0, solidHeight < liquid - 1 {
-                                        Rectangle().fill(Manga.ink.opacity(0.55)).frame(height: 1.2)
+                                        VStack(spacing: 0) {
+                                            Rectangle().fill(Color.white.opacity(0.7)).frame(height: 1)
+                                            Rectangle().fill(kind.deep).frame(height: 2)
+                                        }
+                                        .offset(y: -1)
                                     }
                                 }
                         }
@@ -279,7 +284,8 @@ struct JarGraphic: View {
                         .frame(width: bw * 0.42)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     Ellipse()
-                        .fill(kind.light)
+                        // 上層是還沒買的錢（半透明）時，水面也跟著半透明，不然看起來還是一整塊
+                        .fill(kind.light.opacity((solidFraction ?? 1) < 0.999 ? 0.45 : 1))
                         .frame(width: bw * 1.05, height: 11)
                         .offset(y: -5.5)
                     HStack(spacing: 6) { CoinView(); CoinView().offset(y: 2) }
