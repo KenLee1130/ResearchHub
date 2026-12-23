@@ -88,7 +88,7 @@ struct TomatoVineView: View {
         for leaf in shape.leaves { context.fill(path(of: leaf), with: .color(JournalPalette.vine)) }
         let stem = visibleStem(shape)
         if shape.isLive, let tip = stem.last {
-            context.fill(growingTip(at: tip), with: .color(JournalPalette.vine))
+            context.fill(growingTip(at: tip, scale: min(shape.height / Self.tipLength, 1)), with: .color(JournalPalette.vine))
         }
         // 先描一圈底色，前面的莖才像壓在直線上
         stroke(stem, front: true, in: context, color: JournalPalette.grid, width: 4.8, cap: .butt)
@@ -104,9 +104,12 @@ struct TomatoVineView: View {
         }
     }
 
+    /// 捲鬚多長
+    private static let tipLength = 8.0
+
     /// 正在長的藤，最後一截留給捲鬚，尾端才剛好停在「現在」
     private func visibleStem(_ shape: TomatoVine.Shape) -> [TomatoVine.StemPoint] {
-        shape.isLive ? shape.stem.filter { $0.y <= shape.height - 8 } : shape.stem
+        shape.isLive ? shape.stem.filter { $0.y <= max(shape.height - Self.tipLength, 0) } : shape.stem
     }
 
     /// 莖在直線前面（或後面）的每一小段
@@ -137,8 +140,8 @@ struct TomatoVineView: View {
         return VineLeafShapes.path(leaf.kind).applying(transform)
     }
 
-    /// 正在長的尾端：一個小捲鬚
-    private func growingTip(at tip: TomatoVine.StemPoint) -> Path {
+    /// 正在長的尾端：一個小捲鬚；剛發芽還沒那麼長就縮小
+    private func growingTip(at tip: TomatoVine.StemPoint, scale: CGFloat) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: -1.3, y: 0))
         path.addQuadCurve(to: CGPoint(x: 1.2, y: 8), control: CGPoint(x: -2.8, y: 6))
@@ -147,7 +150,7 @@ struct TomatoVineView: View {
         path.addQuadCurve(to: CGPoint(x: 3.3, y: 5.8), control: CGPoint(x: 3.9, y: 4.2))
         path.addQuadCurve(to: CGPoint(x: 1.3, y: 0), control: CGPoint(x: 1.1, y: 6.4))
         path.closeSubpath()
-        return path.offsetBy(dx: tip.x, dy: tip.y)
+        return path.applying(CGAffineTransform(translationX: tip.x, y: tip.y).scaledBy(x: scale, y: scale))
     }
 
     /// 一顆圓章：花苞 → 照進度填、由綠到黃到紅 → 滿了是紅章

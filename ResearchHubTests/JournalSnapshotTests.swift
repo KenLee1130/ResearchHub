@@ -44,6 +44,24 @@ final class JournalSnapshotTests: XCTestCase {
         }
     }
 
+    /// 正在長的藤：專注 3、12、40、65 分鐘，藍線是「現在」
+    func testGrowingVine() throws {
+        let start = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: .now)!
+        let layout = DayTimelineLayout.make(day: start, events: [], availableHeight: 756)
+        let vines = HStack(spacing: 0) {
+            ForEach([3.0, 12, 40, 65], id: \.self) { minutes in
+                let now = start.addingTimeInterval(minutes * 60)
+                ZStack(alignment: .topLeading) {
+                    TomatoVineView(plants: TomatoVine.plants(from: [.init(start: start, end: now, isLive: true)]),
+                                   layout: layout, poleX: 45)
+                    JournalPalette.now.frame(height: 1).offset(y: layout.y(for: now))
+                }
+                .frame(width: 100)
+            }
+        }
+        try snapshot(vines, "vine-growing", dark: true, size: CGSize(width: 400, height: 170))
+    }
+
     func testPreviewAndIconPicker() throws {
         let sample = try Sample(calendar: calendar)
         let day = sample.today
@@ -164,7 +182,7 @@ final class JournalSnapshotTests: XCTestCase {
             }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            let sessions = [focus(-3, 9, 0, 25), focus(-3, 9, 30, 25), focus(-2, 14, 0, 50), focus(0, 9, 5, 25),
+            let sessions = [focus(-3, 9, 0, 25), focus(-3, 9, 30, 25), focus(-2, 14, 0, 50), focus(-1, 9, 0, 320), focus(0, 9, 5, 25),
                             focus(0, 9, 35, 25), focus(0, 10, 5, 40), focus(0, 13, 0, 110)]
             let url = root.appendingPathComponent("Pomodoro/pomodoro.json")
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
