@@ -16,11 +16,12 @@ struct JournalView: View {
     enum Page: String, CaseIterable, Identifiable {
         case month, week, day
         var id: String { rawValue }
+        /// 「月／週／日」；key 不直接用「月」，那個字在別處翻成 months
         var label: LocalizedStringKey {
             switch self {
-            case .month: "月"
-            case .week: "週"
-            case .day: "日"
+            case .month: "journal.page.month"
+            case .week: "journal.page.week"
+            case .day: "journal.page.day"
             }
         }
     }
