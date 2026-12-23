@@ -62,7 +62,7 @@ struct PlanBoardActions {
 
     private func add(_ event: CalendarEvent) {
         events.add(event)
-        store.addPlannedEvents([event])
+        editJournal(event.start) { FileSystemStore.restoringPlannedLine(for: event, in: $0) }
     }
 
     private func remove(_ event: CalendarEvent) {

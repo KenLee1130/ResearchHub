@@ -347,6 +347,10 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   `JournalView` 管切換：`show(_:day:)` 是唯一入口（離開日檢視先對齊、存檔；進日檢視先播種）。日記只在日檢視開在編輯器裡，
   所以改日記走 `editJournal`：開著就換編輯器的文字，否則 `FileSystemStore.rewriteJournal` 寫檔。
   顏色與圓角集中在 `Theme.swift` 的 `JournalPalette`。
+- 補（2026-12-24）：行程視窗的「內容」＝日記那一行底下縮排的折疊內容（`PlannedLineDetails.swift`，測試 `PlannedLineDetailsTests`）。
+  打開視窗讀日記現在的內容（`editableNotes`），存檔把整份寫回同一行底下（`applyingEventEdit`／`saveEventEdit`），所以不會有第二份；
+  日記裡改了折疊內容，對齊時寫回事件的 `notes`（`JournalEventSync.detailChanges`）。日記沒有那一行就不寫；
+  「規劃」自動寫的說明不進日記；重複事件只寫打開的那一天，而且「內容」有改才寫。
 - ④ Claude 可以往 `items` 加 `{ "title": "…" }`，使用者自己拖去排；代排的事件帶同一個 `planID` 就會算進時數。
 
 ## 6. 遷移順序

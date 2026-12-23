@@ -11,6 +11,8 @@ struct EventEditorSheet: View {
 
     @State var draft: CalendarEvent
     let isNew: Bool
+    /// 按了儲存：日記那一行跟著改，「內容」放進它底下的折疊。收到的是表單的樣子（重複事件是打開的那一次）。
+    let saveLine: (CalendarEvent) -> Void
     /// 刪事件時把日記那一行退回「沒排時段」。日記頁會傳進來（那天開在編輯器時要改編輯器的文字）；
     /// 沒傳就由 store 直接改檔。
     var unscheduleLine: ((CalendarEvent) -> Void)? = nil
@@ -78,10 +80,8 @@ struct EventEditorSheet: View {
                     if isNew {
                         eventStore.add(event)
                     } else {
-                        let old = eventStore.events.first { $0.id == event.id }
-                        let fixed = eventStore.applyingSeriesDates(event)
-                        eventStore.update(fixed)
-                        if let old { store.syncPlannedLine(from: old, to: fixed) }
+                        eventStore.update(eventStore.applyingSeriesDates(event))
+                        saveLine(event)
                     }
                     dismiss()
                 }

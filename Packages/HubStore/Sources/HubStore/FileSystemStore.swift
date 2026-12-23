@@ -755,11 +755,9 @@ public final class FileSystemStore {
             return
         }
         // 換天：舊的那天拿掉（規劃段空了就連 --- 一起收掉），新的那天插進規劃段。
-        // 頂層的母項連子項整組搬；子項換天就只搬它自己（變成那天的一般時段行）
-        let isChild = TodoTree.indent(oldLine) > 0
-        let end = isChild ? i : TodoTree.subtreeEnd(of: i, in: lines)
-        var block = Array(lines[i...end])
-        block[0] = isChild ? newLine.trimmingCharacters(in: .whitespaces) : newLine
+        // 底下的內容一起搬；子項換天就變成那天頂層的時段行
+        let end = TodoTree.subtreeEnd(of: i, in: lines)
+        let block = TodoDetails.dedented([newLine] + lines[(i + 1)..<(end + 1)])
         lines = TodoTree.removing(i...end, from: lines)
         try? Self.removingEmptyPlannedSection(lines).joined(separator: "\n")
             .write(to: oldURL, atomically: true, encoding: .utf8)
@@ -774,7 +772,7 @@ public final class FileSystemStore {
 
     /// 同一天改時段（時間軸上拖色塊）：日記文字裡對應的規劃行換成新時間——勾選與其他標記保留、@est 重算。
     /// 給正開在編輯器裡的那天用（改編輯器文字，不跟它的自動存檔搶檔案）。找不到、沒變、換天或重複事件回 nil。
-    public static func retimingPlannedLine(from old: CalendarEvent, to new: CalendarEvent, in text: String,
+    public nonisolated static func retimingPlannedLine(from old: CalendarEvent, to new: CalendarEvent, in text: String,
                                            calendar: Calendar = .current) -> String? {
         guard old.repeatRule == nil, new.repeatRule == nil,
               calendar.isDate(old.start, inSameDayAs: new.start) else { return nil }
@@ -788,7 +786,7 @@ public final class FileSystemStore {
 
     /// 原本的勾選狀態 + 新時間與標題 + 重算的 @est + 原本其他標記
     /// 子項保留原本的縮排。
-    private static func retimedPlannedLine(_ oldLine: String, to event: CalendarEvent) -> String {
+    nonisolated static func retimedPlannedLine(_ oldLine: String, to event: CalendarEvent) -> String {
         let lead = String(oldLine.prefix(while: { $0 == " " || $0 == "\t" }))
         let trimmed = String(oldLine.dropFirst(lead.count))
         let checkbox = String(trimmed.prefix(6))                      // "- [x] "
@@ -820,7 +818,7 @@ public final class FileSystemStore {
     }
 
     /// 待辦文字裡的 `@xxx(...)`／`@xxx`／`!xxx` 標記（排除 `excluding` 那一種）。
-    static func markers(in body: String, excluding: String) -> [String] {
+    nonisolated static func markers(in body: String, excluding: String) -> [String] {
         let pattern = #"(?:@[A-Za-z]+(?:\([^)]*\))?|![A-Za-z]+)"#
         guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
         let ns = body as NSString
@@ -847,8 +845,11 @@ public final class FileSystemStore {
 
     /// 日記最上面的「規劃」段：檔首到第一條 `---`，第一個非空行是待辦，
     /// 其餘是待辦行、縮排的子行（待辦底下的補充說明）或空行。回傳那條 `---` 的行號，沒有這一段回 nil。
+    /// 縮排的 `---` 是待辦底下的內容，不是分隔線。
     nonisolated static func plannedSectionRule(in all: [String]) -> Int? {
-        guard let rule = all.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { return nil }
+        guard let rule = all.firstIndex(where: {
+            TodoTree.indent($0) == 0 && $0.trimmingCharacters(in: .whitespaces) == "---"
+        }) else { return nil }
         let head = all[..<rule]
         guard let first = head.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
               first.hasPrefix("- ["),

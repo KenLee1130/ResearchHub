@@ -56,6 +56,8 @@ struct JournalView: View {
     /// 日記 → 行事曆對齊（JournalEventSync）：這次打開這天以來，跟日記某一行對上過的事件。
     /// 只有它們會被改名或（離開這天時）刪除——跟日記無關的事件不碰。
     @State private var syncLinks: Set<UUID> = []
+    /// 對上的那幾行底下現在寫了什麼：折疊內容在日記裡被改了，事件的備註才跟著改
+    @State private var syncDetails: [UUID: String] = [:]
     /// 過去的日子：打開時就已經在的時段行。沒被動過就不建事件、不改時間。
     @State private var syncUntouched: Set<String> = []
     /// 打字停下來一會兒才對齊，免得每個字都改一次事件
@@ -110,7 +112,8 @@ struct JournalView: View {
             if change.affects(store.notesURL) { noteUpdates = scanNoteUpdates() }
         }
         .sheet(item: $eventSheet) { config in
-            EventEditorSheet(draft: config.draft, isNew: config.isNew, unscheduleLine: unscheduleLine,
+            EventEditorSheet(draft: config.draft, isNew: config.isNew,
+                             saveLine: { saveLine(from: config.draft, to: $0) }, unscheduleLine: unscheduleLine,
                              plan: config.isNew ? nil : planControls(for: config.draft))
         }
         .pageCommands(commands) { cmd in
@@ -288,7 +291,7 @@ struct JournalView: View {
             scale: page == .month ? .month : .week,
             day: Binding(get: { selectedDay }, set: { show(page, day: $0) }),
             actions: boardActions, revision: journalRevision, notes: noteUpdates, locale: appLocale,
-            onOpenEvent: { eventSheet = EventSheetConfig(draft: $0, isNew: false) },
+            onOpenEvent: openEvent,
             onOpenDay: { show(.day, day: $0) })
     }
 
@@ -303,6 +306,27 @@ struct JournalView: View {
         } else {
             store.rewriteJournal(on: day, edit)   // 寫完會發 librarySync.changes，上面收到就更新
         }
+    }
+
+    /// 打開行程視窗；「內容」放的是日記那一行底下現在的內容
+    private func openEvent(_ event: CalendarEvent) {
+        var draft = event
+        if let live = liveJournal, calendar.isDate(live.day, inSameDayAs: event.start) {
+            draft.notes = FileSystemStore.editableNotes(of: event, in: live.text)
+        } else {
+            draft.notes = store.editableNotes(of: event)
+        }
+        eventSheet = EventSheetConfig(draft: draft, isNew: false)
+    }
+
+    /// 行程視窗按了儲存 → 日記那一行。那天正開在編輯器裡就改編輯器的文字（跟 scheduleTodo 同理）。
+    private func saveLine(from old: CalendarEvent, to new: CalendarEvent) {
+        if let live = liveJournal, calendar.isDate(live.day, inSameDayAs: old.start),
+           calendar.isDate(old.start, inSameDayAs: new.start), let replaceText = editor.replaceText {
+            if let updated = FileSystemStore.applyingEventEdit(from: old, to: new, in: live.text) { replaceText(updated) }
+            return
+        }
+        store.saveEventEdit(from: old, to: new)
     }
 
     /// 編輯視窗裡「做完了／退回清單／換圖示」要用的東西
@@ -377,7 +401,7 @@ struct JournalView: View {
             events: eventStore.events(on: selectedDay),
             todoLines: todos,
             style: { sessionStyle(of: $0, digest: digest) },
-            onOpen: { eventSheet = EventSheetConfig(draft: $0, isNew: false) },
+            onOpen: openEvent,
             onSchedule: scheduleTodo,
             onRetime: retimeEvent)
     }
@@ -450,6 +474,7 @@ struct JournalView: View {
     private func beginJournalSync(for day: Date) {
         syncTask?.cancel()
         syncLinks = []
+        syncDetails = [:]
         let text = journalURL(for: day).flatMap { FileSystemStore.safeRead($0) } ?? ""
         let isPast = calendar.startOfDay(for: day) < calendar.startOfDay(for: .now)
         syncUntouched = isPast ? Set(JournalEventSync.timedLines(in: text).map(\.key)) : []
@@ -513,6 +538,15 @@ struct JournalView: View {
             }
         }
         syncLinks = result.linked
+
+        let linked = eventStore.events.filter { result.linked.contains($0.id) }
+        let details = JournalEventSync.detailChanges(in: text, events: linked, seen: syncDetails)
+        for var event in linked {
+            guard let notes = details.notes[event.id] else { continue }
+            event.notes = notes
+            eventStore.update(event)
+        }
+        syncDetails = details.seen
     }
 
     /// 事件被刪掉 → 日記那一行拿掉時段（不然上面的對齊會把事件建回來）。
