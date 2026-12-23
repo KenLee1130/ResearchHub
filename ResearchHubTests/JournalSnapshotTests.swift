@@ -90,7 +90,7 @@ final class JournalSnapshotTests: XCTestCase {
     }
 
     /// 不推播、不出聲
-    private final class SilentSystem: PomodoroSystem {
+    @MainActor private final class SilentSystem: PomodoroSystem {
         func observeTermination(_ handler: @escaping @MainActor () -> Void) {}
         func requestNotificationPermission() {}
         func scheduleNotification(id: String, title: String, body: String, after seconds: Int) {}

@@ -81,13 +81,13 @@ struct WeekBoardView: View {
         if let layout {
             ZStack(alignment: .topTrailing) {
                 Color.clear
-                ForEach(layout.hours.dropFirst(), id: \.self) { hour in
+                ForEach(layout.hours, id: \.self) { hour in
                     Text(verbatim: "\(hour)")
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .frame(height: 14)
-                        .offset(x: -6, y: CGFloat(hour - layout.startHour) * layout.pointsPerHour - 7)
+                        .offset(x: -6, y: CGFloat(hour - layout.startHour) * layout.pointsPerHour - (hour == layout.startHour ? 1 : 7))
                 }
             }
             .frame(height: layout.totalHeight)

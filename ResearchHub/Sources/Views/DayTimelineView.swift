@@ -52,6 +52,8 @@ struct DayTimelineView: View {
 
     /// 小時數字＋藤的寬度，與藤攀的那條直線在哪
     private static let gutter: CGFloat = 66
+    /// 小時數字的寬度；格線與斜線從這裡往右畫
+    private static let hourWidth: CGFloat = 28
     private static let poleX: CGFloat = 45
 
     private var rules: DayTimelineLayout.Rules {
@@ -117,6 +119,7 @@ struct DayTimelineView: View {
             DiagonalHatch()
                 .clipShape(PastRegion(columns: 1, fullColumns: isPast ? 1 : 0,
                                       todayHeight: isToday ? CGFloat(layout.y(for: now)) : nil))
+                .padding(.leading, Self.hourWidth)
             hourMarks(layout, width: width)
             gaps(layout, now: now, isToday: isToday, isPast: isPast)
 
@@ -167,15 +170,14 @@ struct DayTimelineView: View {
     private func hourMarks(_ layout: DayTimelineLayout, width: CGFloat) -> some View {
         ForEach(layout.hours, id: \.self) { hour in
             let y = CGFloat(hour - layout.startHour) * layout.pointsPerHour
-            JournalPalette.line.frame(width: width, height: 1).offset(y: y)
-            // 第一條線貼著上緣，數字放線下面；其他的數字置中在線上
+            JournalPalette.line.frame(width: width - Self.hourWidth, height: 1).offset(x: Self.hourWidth, y: y)
+            // 數字置中在線上；第一條貼著上緣，往下挪一點
             Text(verbatim: "\(hour)")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .frame(width: 24, height: 14, alignment: .trailing)
-                .background(JournalPalette.grid)
-                .offset(x: 2, y: hour == layout.startHour ? y + 1 : y - 7)
+                .frame(width: Self.hourWidth - 5, height: 14, alignment: .trailing)
+                .offset(y: hour == layout.startHour ? y - 1 : y - 7)
         }
     }
 
@@ -288,7 +290,8 @@ struct DayTimelineView: View {
         return nil
     }
 
-    /// 「　🍅 1/5」：日記那一行已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 專注分鐘）
+    /// 「  🍅 1/5」：日記那一行記的已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 專注分鐘）。
+    /// 沒記就不寫：旁邊的藤已經是實際專注的紀錄，寫 0 會以為沒做。
     private func pomodoroText(for block: DayTimelineLayout.Block) -> String {
         guard block.minutes > 0, workMinutes > 0 else { return "" }
         let total = Int((Double(block.minutes) / Double(workMinutes)).rounded(.up))
@@ -297,7 +300,8 @@ struct DayTimelineView: View {
         let line = todoLines.first { $0.meta.cleanText == exact } ?? todoLines.first {
             FileSystemStore.hasTimeRange($0.meta.cleanText) && $0.meta.cleanText.hasSuffix(" " + title)
         }
-        return "  🍅 \(min(line?.meta.pomoDone ?? 0, total))/\(total)"
+        guard let done = line?.meta.pomoDone, done > 0 else { return "" }
+        return "  🍅 \(min(done, total))/\(total)"
     }
 
     // MARK: - 還沒排時段的待辦（拖進軸裡）

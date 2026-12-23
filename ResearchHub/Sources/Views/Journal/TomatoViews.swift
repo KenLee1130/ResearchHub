@@ -2,16 +2,29 @@
 import SwiftUI
 import HubCore
 
-/// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的還沒全紅，太多就疊在一起。
+/// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的還沒全紅。
+/// 格子放不下就稍微疊在一起；疊到數不出來就畫一顆、旁邊寫幾顆。
 struct TomatoRow: View {
     let minutes: Int
-    /// 最寬多少
-    var maxWidth: CGFloat = 84
+
+    private var tomatoes: Double { Double(minutes) / TomatoVine.minutesPerTomato }
+    private var count: Int { max(Int((tomatoes - 0.05).rounded(.up)), 1) }   // 差一分鐘不算多一顆
 
     var body: some View {
-        let tomatoes = Double(minutes) / TomatoVine.minutesPerTomato
-        let count = max(Int((tomatoes - 0.05).rounded(.up)), 1)   // 差一分鐘不算多一顆
-        let step = min(13, (maxWidth - 15) / CGFloat(max(count - 1, 1)))
+        ViewThatFits(in: .horizontal) {
+            row(step: 13)
+            row(step: 9.5)
+            HStack(spacing: 3) {
+                Canvas { context, size in
+                    Self.draw(in: context, at: CGPoint(x: 7, y: size.height - 6.5), radius: 5.8, ripeness: 1)
+                }
+                .frame(width: 15, height: 16)
+                Text(verbatim: "×\(count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func row(step: CGFloat) -> some View {
         Canvas { context, size in
             for i in 0..<count {
                 let ripeness = min(max(tomatoes - Double(i) + 0.05, 0.3), 1)
@@ -52,7 +65,7 @@ struct TomatoVineView: View {
             }
             // 由後往前：繞到後面的莖 → 直線 → 葉、前面的莖、果
             for (y, shape) in grown {
-                stroke(shape.stem, front: false, in: moved(context, y), color: JournalPalette.vine, width: 2.6)
+                stroke(visibleStem(shape), front: false, in: moved(context, y), color: JournalPalette.vine, width: 2.6)
             }
             var pole = Path()
             pole.move(to: CGPoint(x: poleX, y: 0))
@@ -73,12 +86,13 @@ struct TomatoVineView: View {
 
     private func drawFront(_ shape: TomatoVine.Shape, in context: GraphicsContext) {
         for leaf in shape.leaves { context.fill(path(of: leaf), with: .color(JournalPalette.vine)) }
-        if shape.isLive, shape.height > 2, let tip = shape.stem.last {
+        let stem = visibleStem(shape)
+        if shape.isLive, let tip = stem.last {
             context.fill(growingTip(at: tip), with: .color(JournalPalette.vine))
         }
         // 先描一圈底色，前面的莖才像壓在直線上
-        stroke(shape.stem, front: true, in: context, color: JournalPalette.grid, width: 4.8, cap: .butt)
-        stroke(shape.stem, front: true, in: context, color: JournalPalette.vine, width: 2.6)
+        stroke(stem, front: true, in: context, color: JournalPalette.grid, width: 4.8, cap: .butt)
+        stroke(stem, front: true, in: context, color: JournalPalette.vine, width: 2.6)
         for truss in shape.trusses {
             for fruit in truss.fruits {
                 var stalk = Path()
@@ -88,6 +102,11 @@ struct TomatoVineView: View {
             }
             for fruit in truss.fruits { draw(fruit, in: context) }
         }
+    }
+
+    /// 正在長的藤，最後一截留給捲鬚，尾端才剛好停在「現在」
+    private func visibleStem(_ shape: TomatoVine.Shape) -> [TomatoVine.StemPoint] {
+        shape.isLive ? shape.stem.filter { $0.y <= shape.height - 8 } : shape.stem
     }
 
     /// 莖在直線前面（或後面）的每一小段

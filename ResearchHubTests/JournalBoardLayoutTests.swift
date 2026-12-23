@@ -151,6 +151,8 @@ final class JournalBoardLayoutTests: XCTestCase {
         XCTAssertEqual(PlanIcon.guess(from: "跑步"), .symbol(.run))
         XCTAssertEqual(PlanIcon.guess(from: "跑模擬"), .symbol(.code))
         XCTAssertEqual(PlanIcon.guess(from: "準備講稿"), .symbol(.slide))
+        XCTAssertEqual(PlanIcon.guess(from: "家教"), .symbol(.people), "不是「家」的房子")
+        XCTAssertEqual(PlanIcon.guess(from: "口試"), .symbol(.slide))
         XCTAssertEqual(PlanIcon.guess(from: "xyz"), .firstCharacter)
         XCTAssertEqual(PlanIcon.firstCharacter.text(for: "xyz"), "X")
     }

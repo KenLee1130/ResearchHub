@@ -101,8 +101,9 @@ struct DayPreviewCard: View {
             }
             .buttonStyle(.plain)
             .help("改時間、名稱、圖示")
-            Capsule().fill(session.style.color).frame(width: 4, height: 22)
         }
+        .padding(.trailing, 12)
+        .overlay(alignment: .trailing) { Capsule().fill(session.style.color).frame(width: 4).padding(.vertical, 2) }
     }
 
     private func todoRow(_ todo: TodoLine) -> some View {
