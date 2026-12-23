@@ -466,6 +466,8 @@ struct JarsView: View {
                 }
                 SplitBar(split: income.split)
                     .frame(height: 5)
+                SplitBreakdownList(lines: income.splitLines)
+                    .padding(.top, 2)
             }
             Spacer()
             Text(Self.money(income.amount))
@@ -478,9 +480,6 @@ struct JarsView: View {
         .contextMenu {
             Button("刪除這筆收入", role: .destructive) { jars.deleteIncome(income.id) }
         }
-        .help(income.isSplit
-              ? JarKind.allCases.map { "\($0.title) \(Self.money(income.split[$0] ?? 0))" }.joined(separator: "、")
-              : L("沒有分配"))
     }
 
     // MARK: - 資料

@@ -348,6 +348,10 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   儲蓄 6 個月、玩樂＝第一個願望、投資＝下一個里程碑；`targets` 可覆寫）。解碼容錯：中文罐名、`yyyy-MM-dd`、
   陣列裡壞掉的一筆跳過。`JarStore`（HubStore）讀寫檔，規矩同 `GeneralTodoStore`（沒下載完不寫、改前先重讀）。
   測試在 `ResearchHubTests/JarBookTests.swift`。
+  堆疊條的明細（`StackBreakdown.swift`）：`StackBreakdown.lines` 照段的順序列出、同一項多筆合併成一列並記筆數（畫面標「×n」）、
+  `visible` 決定先顯示幾列（5 列，其餘收在「顯示全部 (n)」）；`JarIncome.splitLines` 是收入紀錄那條的明細。
+  畫面在 `JarShared.swift` 的 `SplitBreakdownList`（Mac、iPhone 共用，直接列在條下面，不靠 hover）。
+  測試在 `ResearchHubTests/StackBreakdownTests.swift`。
 - ③ 記帳分頁上方切「罐子｜支出明細」（`LedgerView`，記在 `ledger.page`）。`JarsView`（Mac）：
   漫畫分格版面（墨線框、對齊的格子、低彩度配色、網點陰影），上格記收入（照比例或只放進一罐、比例可調），
   中間四個罐子（`JarArt.swift` 的 `JarGraphic`：SwiftUI 畫的玻璃罐、水位動畫、存入時金幣依序掉進去、
