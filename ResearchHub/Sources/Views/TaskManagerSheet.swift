@@ -163,8 +163,8 @@ struct TaskManagerSheet: View {
     }
 
     private static func estLabel(_ m: Int?) -> String {
-        guard let m, m > 0 else { return "🍅 —" }
-        return "🍅 " + (m % 60 == 0 ? "\(m / 60)h" : "\(m)m")
+        guard let m, m > 0 else { return "—" }
+        return m % 60 == 0 ? "\(m / 60)h" : "\(m)m"
     }
 
     /// 把 text 裡的 @est(...) 換成新值（0 = 移除；原本沒有就補在尾端）。
@@ -209,7 +209,10 @@ struct TaskManagerSheet: View {
                     estDraft = (minutes ?? 0) > 0
                         ? (minutes! % 60 == 0 ? "\(minutes! / 60)h" : "\(minutes!)m") : ""
                 } label: {
-                    Text(Self.estLabel(minutes))
+                    HStack(spacing: 3) {
+                        TomatoMark(size: 13)
+                        Text(Self.estLabel(minutes))
+                    }
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()

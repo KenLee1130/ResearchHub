@@ -63,7 +63,7 @@ struct GeneralSettingsView: View {
                 .onChange(of: timelineStart) { _, v in if timelineEnd <= v { timelineEnd = v + 1 } }
             Stepper("時間軸到：\(timelineEnd) 點", value: $timelineEnd, in: 1...24)
                 .onChange(of: timelineEnd) { _, v in if timelineStart >= v { timelineStart = v - 1 } }
-            Text("日記分頁的時間軸預設顯示這個範圍；當天有更早或更晚的行程會自動延伸。")
+            Text("日記分頁的時間軸固定顯示這個範圍；其他時間只顯示有行程或番茄鐘的時段。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

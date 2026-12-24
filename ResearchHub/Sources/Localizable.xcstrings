@@ -2555,12 +2555,12 @@
         }
       }
     },
-    "日記分頁的時間軸預設顯示這個範圍；當天有更早或更晚的行程會自動延伸。": {
+    "日記分頁的時間軸固定顯示這個範圍；其他時間只顯示有行程或番茄鐘的時段。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The journal timeline shows this range by default; it extends automatically when the day has earlier or later events."
+            "value": "The journal timeline always shows this range; other hours appear only when they have events or focus sessions."
           }
         }
       }
@@ -5788,16 +5788,6 @@
         }
       }
     },
-    "現在 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Now %@"
-          }
-        }
-      }
-    },
     "用這個": {
       "localizations": {
         "en": {
@@ -5918,12 +5908,12 @@
         }
       }
     },
-    "這一週有 %lld 段過了還沒做（虛線），共 %@": {
+    "這一週有 %lld 段過了還沒打勾，共 %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld blocks this week passed without being done (dashed), %2$@ in total"
+            "value": "%1$lld blocks this week passed without being checked off, %2$@ in total"
           }
         }
       }
@@ -6018,12 +6008,12 @@
         }
       }
     },
-    "，過了沒做": {
+    "，過了還沒打勾": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": ", passed without being done"
+            "value": ", passed without being checked off"
           }
         }
       }

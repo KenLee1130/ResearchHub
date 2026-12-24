@@ -3,7 +3,9 @@
 // 圖存在測試的暫存資料夾，路徑印在測試紀錄裡（SNAPSHOT 開頭）。
 import XCTest
 import SwiftUI
+import WebKit
 @testable import ResearchHub
+@testable import HubEditor
 @testable import HubCore
 @testable import HubStore
 
@@ -31,17 +33,68 @@ final class JournalSnapshotTests: XCTestCase {
 
     func testDay() throws {
         let sample = try Sample(calendar: calendar)
-        let day = sample.today
-        let digest = sample.store.dayDigest(on: day)
-        let todos = LibraryIndex.parse(sample.journal(day))
-        let timeline = DayTimelineView(
-            day: day, events: sample.events.events(on: day), todoLines: todos,
-            style: { SessionStyle(event: $0, status: digest.status(of: $0, now: .now), items: sample.items.file, tag: nil) },
-            onOpen: { _ in }, onSchedule: { _, _ in }, onRetime: { _, _, _ in })
         for dark in [true, false] {
-            try snapshot(timeline.environment(sample.pomodoro), dark ? "day" : "day-light", dark: dark,
-                         size: CGSize(width: 420, height: 860))
+            try snapshot(timeline(sample.today, sample), dark ? "day" : "day-light", dark: dark, size: daySize)
         }
+    }
+
+    /// 過去的日子整條軸都有藤、只在專注的時候結果；半夜有專注的那天多顯示 0–2 點；還沒到的日子只有直線
+    func testOtherDays() throws {
+        let sample = try Sample(calendar: calendar)
+        for (name, offset) in [("day-past", -3), ("day-late-night", -1), ("day-future", 1)] {
+            let day = calendar.date(byAdding: .day, value: offset, to: sample.today)!
+            try snapshot(timeline(day, sample), name, dark: true, size: daySize)
+        }
+    }
+
+    /// 月曆格子底部的番茄：沒滿的顏色與大小、一排七顆、太多顆改寫 ×N
+    func testTomatoRows() throws {
+        for dark in [true, false] {
+            let rows = VStack(alignment: .leading, spacing: 8) {
+                ForEach([3, 8, 13, 19, 25, 60, 175, 240, 400], id: \.self) { minutes in
+                    TomatoRow(minutes: minutes).frame(width: 116, alignment: .leading)
+                }
+            }
+            try snapshot(rows, dark ? "tomatoes" : "tomatoes-light", dark: dark, size: CGSize(width: 140, height: 230))
+        }
+    }
+
+    /// 編輯器待辦徽章裡的番茄：用 app 自己的編輯器畫
+    func testEditorBadge() async throws {
+        for dark in [true, false] {
+            let host = BlockEditorHost()
+            let size = CGSize(width: 520, height: 170)
+            let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -4000, y: -4000), size: size),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.backgroundColor = NSColor(JournalPalette.grid)
+            window.contentView = host.webView
+            window.orderBack(nil)
+            defer { window.close() }
+            for _ in 0..<100 where !host.isReady { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertTrue(host.isReady, host.loadError ?? "編輯器沒有載入")
+            let markdown = "- [ ] 讀 CFT 第 5 章 @est(2h) @pomo(1)\\n- [ ] 準備講稿 @est(1h) @pomo(3)\\n- [ ] 改作業 @est(3h) @due(12/31)"
+            _ = try await host.webView.evaluateJavaScript("window.setMarkdown(\"\(markdown)\"); true")
+            try await Task.sleep(for: .milliseconds(600))
+            let icons = try await host.webView.evaluateJavaScript("document.querySelectorAll('.tomato-icon svg').length")
+            XCTAssertEqual(icons as? Int, 3)
+            let image = try await host.webView.takeSnapshot(configuration: nil)
+            let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+            try save(bitmap, dark ? "badge" : "badge-light")
+        }
+    }
+
+    private let daySize = CGSize(width: 420, height: 860)
+
+    private func timeline(_ day: Date, _ sample: Sample) -> some View {
+        let digest = sample.store.dayDigest(on: day)
+        return DayTimelineView(
+            day: day, events: sample.events.events(on: day), todoLines: LibraryIndex.parse(sample.journal(day)),
+            style: { SessionStyle(event: $0, status: digest.status(of: $0, now: .now),
+                                   focus: SessionStyle.focus(of: $0, digest: digest, pomodoro: sample.pomodoro, now: .now), items: sample.items.file, tag: nil) },
+            onOpen: { _ in }, onSchedule: { _, _ in }, onRetime: { _, _, _ in })
+            .environment(sample.pomodoro)
     }
 
     /// 正在長的藤：專注 3、12、40、65 分鐘，藍線是「現在」
@@ -53,8 +106,8 @@ final class JournalSnapshotTests: XCTestCase {
                 let now = start.addingTimeInterval(minutes * 60)
                 ZStack(alignment: .topLeading) {
                     TomatoVineView(plants: TomatoVine.plants(from: [.init(start: start, end: now, isLive: true)]),
-                                   layout: layout, poleX: 45)
-                    JournalPalette.now.frame(height: 1).offset(y: layout.y(for: now))
+                                   layout: layout, now: now, poleX: 45)
+                    Color.blue.frame(height: 1).offset(y: layout.y(for: now))
                 }
                 .frame(width: 100)
             }
@@ -100,6 +153,10 @@ final class JournalSnapshotTests: XCTestCase {
         RunLoop.main.run(until: .now + 1)
         let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: image)
+        try save(image, name)
+    }
+
+    private func save(_ image: NSBitmapImageRep, _ name: String) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("journal-snapshots", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(name + ".png")
@@ -166,6 +223,7 @@ final class JournalSnapshotTests: XCTestCase {
             place(list[0], -3, 9, 3, done: true); place(list[0], -2, 10, 2); place(list[0], 0, 9, 2, done: true)
             place(list[0], 0, 20, 2); place(list[0], 1, 9, 3); place(list[0], 2, 14, 4)
             place(list[1], -2, 14, 2, done: true); place(list[1], 0, 10, 3); place(list[1], 1, 10, 1); place(list[1], 3, 9, 1.5)
+            place(list[2], -3, 14, 3) // 沒打勾、中途才開始專注：過了仍整塊虛線框
             place(list[2], 0, 10.5, 1); place(list[2], 1, 10.5, 4); place(list[2], 6, 15, 2)
             place(list[3], -1, 18, 1, done: true); place(list[3], 1, 18, 0.5)
             events.add(CalendarEvent(title: "家教", isAllDay: false, start: at(-1, 13), end: at(-1, 15)))
@@ -182,7 +240,7 @@ final class JournalSnapshotTests: XCTestCase {
             }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            let sessions = [focus(-3, 9, 0, 25), focus(-3, 9, 30, 25), focus(-2, 14, 0, 50), focus(-1, 9, 0, 320), focus(0, 9, 5, 25),
+            let sessions = [focus(-3, 9, 0, 25), focus(-3, 9, 30, 25), focus(-3, 15, 0, 90), focus(-2, 14, 0, 50), focus(-1, 0, 10, 100), focus(-1, 9, 0, 320), focus(0, 9, 5, 25),
                             focus(0, 9, 35, 25), focus(0, 10, 5, 40), focus(0, 13, 0, 110)]
             let url = root.appendingPathComponent("Pomodoro/pomodoro.json")
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -1,10 +1,10 @@
 import Foundation
 
-/// 番茄藤：日檢視左欄的專注紀錄。一條直線立在小時數字和色塊中間，專注時藤就纏著它往下長，
-/// 每專注 25 分鐘紅一顆番茄。
+/// 番茄藤：日檢視左欄的專注紀錄。一條直線立在小時數字和色塊中間，藤纏著它從軸頂一路爬到「現在」，
+/// 有番茄鐘紀錄的地方才結番茄，每專注 25 分鐘紅一顆。
 ///
-/// 分兩步，都是純計算：`plants` 把相鄰的專注接成一株，`grow` 決定這株的長相；畫在 app 的 `TomatoVineView`。
-/// 長相由種子決定（哪天、幾點開始），所以同一株每次打開都一樣，正在長的那株也只往下接著長，不會重排。
+/// 分兩步，都是純計算：`plants` 把相鄰的專注接成一株（一起結果的一段），`grow` 決定整天的藤與果；畫在 app 的
+/// `TomatoVineView`。長相由種子決定（藤看哪天，果看幾點開始），所以每次打開都一樣，只往下接著長，不會重排。
 public enum TomatoVine {
     /// 專注幾分鐘紅一顆
     public static let minutesPerTomato = 25.0
@@ -65,7 +65,7 @@ public enum TomatoVine {
         return result
     }
 
-    // MARK: - 長相（以發芽處為原點，單位是點）
+    // MARK: - 長相（原點在直線上、軸的頂端，單位是點）
 
     public struct StemPoint: Equatable, Sendable {
         public let x: Double
@@ -105,20 +105,26 @@ public enum TomatoVine {
         public let stem: [StemPoint]
         public let leaves: [Leaf]
         public let trusses: [Truss]
-        public let isLive: Bool
+        /// 還在往下爬（今天）
+        public let isGrowing: Bool
         public let height: Double
     }
 
-    public static func grow(_ plant: Plant, pointsPerMinute: Double, calendar: Calendar = .current) -> Shape {
-        let seed = self.seed(for: plant, calendar: calendar)
-        let height = max(plant.end.timeIntervalSince(plant.start) / 60 * pointsPerMinute, 0)
+    /// `day` 是當天半夜，藤爬到 `until`。`y` 是某個時刻在軸上的位置：軸會收起沒事的深夜，藤照著軸長，不會斷開。
+    public static func grow(day: Date, until: Date, isGrowing: Bool, plants: [Plant],
+                            pointsPerMinute: Double, calendar: Calendar = .current, y: (Date) -> Double) -> Shape {
+        let seed = self.seed(for: day, calendar: calendar)
+        let height = max(y(until), 0)
         let stem = growStem(seed: seed, height: height)
         func stemX(_ y: Double) -> Double { stem[min(max(Int(y.rounded()), 0), stem.count - 1)].x }
         return Shape(stem: stem,
                      leaves: growLeaves(seed: seed, height: height, stemX: stemX),
-                     trusses: growTrusses(seed: seed, plant: plant, height: height,
-                                          pointsPerMinute: pointsPerMinute, stemX: stemX),
-                     isLive: plant.isLive, height: height)
+                     trusses: plants.flatMap {
+                         growTrusses(seed: self.seed(for: $0.start, calendar: calendar), plant: $0,
+                                     top: y($0.start),
+                                     pointsPerMinute: pointsPerMinute, stemX: stemX)
+                     },
+                     isGrowing: isGrowing, height: height)
     }
 
     /// 莖：一直往同一個方向繞，有時繞得緊，有時順著直線走一段。每 1 點取一個點。
@@ -134,6 +140,9 @@ public enum TomatoVine {
         return points
     }
 
+    /// 葉尖離直線最遠幾點：再長就會碰到左邊的小時數字、右邊的色塊
+    static let maxReach = 20.0
+
     /// 葉：每片大約轉 137 度，所以正面看有長有短；越靠近尾端越小。
     private static func growLeaves(seed: UInt32, height: Double, stemX: (Double) -> Double) -> [Leaf] {
         var leaves: [Leaf] = []
@@ -145,8 +154,10 @@ public enum TomatoVine {
             let facing = cos(angle)
             let taper = 0.3 + 0.7 * clamp((height - y) / 38)
             let foreshortening = 0.75 + 0.45 * min(max(abs(facing), 0.35), 0.95)
-            leaves.append(Leaf(x: stemX(y), y: y, pointsRight: facing >= 0,
-                               size: (10 + 7 * r(0)) * taper * foreshortening,
+            let x = stemX(y)
+            let room = maxReach - 1.6 - (facing >= 0 ? x : -x)   // 1.6：葉柄離莖的距離
+            leaves.append(Leaf(x: x, y: y, pointsRight: facing >= 0,
+                               size: min((10 + 7 * r(0)) * taper * foreshortening, room),
                                turn: 3 + 38 * r(1),
                                kind: Leaf.Kind(rawValue: Int(random(seed &+ UInt32(i * 31), 1) * 3)) ?? .blade))
             y += 7 + 13 * pow(r(2), 1.4)
@@ -156,10 +167,11 @@ public enum TomatoVine {
         return leaves
     }
 
-    /// 果串：每串 1–5 顆。過去的只畫有開始的；正在長的那株，藤長到的地方多畫後面兩顆花苞。
-    /// 沒有東西會超過藤的尾端（正在長的就是「現在」）：剛開始的那顆先跟著尾端往下，到了自己的位置就停住。
-    private static func growTrusses(seed: UInt32, plant: Plant, height: Double, pointsPerMinute: Double,
+    /// 一株的果串：每串 1–5 顆，`top` 是這株開始的高度。過去的只畫有開始的；正在專注的那株多畫後面兩顆花苞。
+    /// 沒有東西會超過這株的尾端（正在專注的就是「現在」）：剛開始的那顆先跟著尾端往下，到了自己的位置就停住。
+    private static func growTrusses(seed: UInt32, plant: Plant, top: Double, pointsPerMinute: Double,
                                     stemX: (Double) -> Double) -> [Truss] {
+        let bottom = top + max(plant.end.timeIntervalSince(plant.start) / 60 * pointsPerMinute, 0)
         let total = plant.focusMinutes / minutesPerTomato
         let sizes = [1, 2, 2, 3, 3, 4, 5]
         var trusses: [Truss] = []
@@ -171,14 +183,14 @@ public enum TomatoVine {
             let size = sizes[Int(r(0) * 7)]
             let from = plant.minute(atFocus: Double(grown) * minutesPerTomato)
             let to = plant.minute(atFocus: Double(grown + 1) * minutesPerTomato)
-            let y = (from + (0.03 + 0.3 * r(1)) * (to - from)) * pointsPerMinute
+            let y = top + (from + (0.03 + 0.3 * r(1)) * (to - from)) * pointsPerMinute
             var fruits: [Fruit] = []
             var fruitY = y + 5.5
             for j in 0..<size {
                 let progress = total - Double(grown + j)
                 let ripeness = progress > 0.97 ? 1 : clamp(progress)   // 計時差幾秒也算滿
                 let radius = (4.7 - 0.22 * Double(j)) * (0.86 + 0.26 * r(j * 3 + 3))
-                let lowest = max(height - radius, 0)
+                let lowest = max(bottom - radius, top)
                 let isBudInReach = plant.isLive && progress > -2 && fruitY <= lowest
                 if ripeness > 0.02 || isBudInReach {
                     let reach = size == 1 ? 8 : j % 2 == 1 ? 12.2 : 6.4
@@ -187,7 +199,7 @@ public enum TomatoVine {
                 }
                 fruitY += 4.6 + 2.6 * r(j * 3 + 5)
             }
-            let hangsAt = min(y, height)
+            let hangsAt = min(y, bottom)
             if !fruits.isEmpty { trusses.append(Truss(x: stemX(hangsAt), y: hangsAt, fruits: fruits)) }
             grown += size
             if r(16) < 0.72 { side = -side }
@@ -198,9 +210,9 @@ public enum TomatoVine {
 
     // MARK: - 固定的亂數
 
-    /// 種子只看哪天、幾點幾分開始：正在跑的那段存成紀錄之後，長相不變。
-    static func seed(for plant: Plant, calendar: Calendar) -> UInt32 {
-        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: plant.start)
+    /// 種子只看哪天、幾點幾分：正在跑的那段存成紀錄之後，長相不變。
+    static func seed(for date: Date, calendar: Calendar) -> UInt32 {
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         let text = [c.year, c.month, c.day, c.hour, c.minute].map { String($0 ?? 0) }.joined(separator: "-")
         return text.utf8.reduce(2_166_136_261) { ($0 ^ UInt32($1)) &* 16_777_619 }   // FNV-1a
     }
