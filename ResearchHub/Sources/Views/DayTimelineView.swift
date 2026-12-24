@@ -67,7 +67,7 @@ struct DayTimelineView: View {
     private var unscheduled: [TodoLine] { unscheduledRows.map(\.todo) }
 
     var body: some View {
-        // 每分鐘重繪：現在線、斜線、空檔、正在長的藤都跟著走
+        // 每分鐘重繪：斜線、空檔、正在長的藤都跟著走
         TimelineView(.periodic(from: .now, by: 60)) { context in
             VStack(spacing: 0) {
                 if !unscheduled.isEmpty {
@@ -76,11 +76,13 @@ struct DayTimelineView: View {
                 }
                 allDayRow
                 GeometryReader { geo in
+                    let spans = pomodoro.focusSpans(on: day, now: context.date)
                     let layout = DayTimelineLayout.make(
-                        day: day, events: events, availableHeight: geo.size.height - 16,
+                        day: day, events: events, focus: spans.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) },
+                        availableHeight: geo.size.height - 16,
                         rules: rules, calendar: calendar)
                     ScrollView(.vertical) {
-                        axis(layout, now: context.date, width: geo.size.width)
+                        axis(layout, spans: spans, now: context.date, width: geo.size.width)
                             .padding(.vertical, 8)
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -108,18 +110,20 @@ struct DayTimelineView: View {
 
     // MARK: - 軸
 
-    private func axis(_ layout: DayTimelineLayout, now: Date, width: CGFloat) -> some View {
+    private func axis(_ layout: DayTimelineLayout, spans: [FocusSpan], now: Date, width: CGFloat) -> some View {
         let isToday = calendar.isDateInToday(day)
         let isPast = layout.dayEnd <= now
         let blockLeft = Self.gutter
         let blockArea = max(width - blockLeft - 6, 10)
-        let spans = pomodoro.focusSpans(on: day, now: now)
 
         return ZStack(alignment: .topLeading) {
             DiagonalHatch()
                 .clipShape(PastRegion(columns: 1, fullColumns: isPast ? 1 : 0,
                                       todayHeight: isToday ? CGFloat(layout.y(for: now)) : nil))
                 .padding(.leading, Self.hourWidth)
+            ForEach(layout.folds, id: \.self) { y in
+                AxisFold(height: layout.foldHeight).padding(.leading, Self.hourWidth).offset(y: y)
+            }
             hourMarks(layout, width: width)
             gaps(layout, now: now, isToday: isToday, isPast: isPast)
 
@@ -137,10 +141,6 @@ struct DayTimelineView: View {
                 TimelineGhost(title: ghost.title, start: ghost.start, end: ghost.end)
                     .frame(width: blockArea - 4, height: max(layout.y(for: ghost.end) - layout.y(for: ghost.start) - 2, 14))
                     .offset(x: blockLeft + 2, y: layout.y(for: ghost.start) + 1)
-            }
-
-            if isToday, now >= layout.date(at: 0), now <= layout.date(at: layout.totalHeight) {
-                NowLine(now: now).offset(y: layout.y(for: now))
             }
         }
         .frame(width: width, height: layout.totalHeight, alignment: .topLeading)
@@ -168,16 +168,15 @@ struct DayTimelineView: View {
     }
 
     private func hourMarks(_ layout: DayTimelineLayout, width: CGFloat) -> some View {
-        ForEach(layout.hours, id: \.self) { hour in
-            let y = CGFloat(hour - layout.startHour) * layout.pointsPerHour
-            JournalPalette.line.frame(width: width - Self.hourWidth, height: 1).offset(x: Self.hourWidth, y: y)
+        ForEach(layout.hourMarks, id: \.hour) { mark in
+            JournalPalette.line.frame(width: width - Self.hourWidth, height: 1).offset(x: Self.hourWidth, y: mark.y)
             // 數字置中在線上；第一條貼著上緣，往下挪一點
-            Text(verbatim: "\(hour)")
+            Text(verbatim: "\(mark.hour)")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: Self.hourWidth - 5, height: 14, alignment: .trailing)
-                .offset(y: hour == layout.startHour ? y - 1 : y - 7)
+                .offset(y: mark.y == 0 ? -1 : mark.y - 7)
         }
     }
 

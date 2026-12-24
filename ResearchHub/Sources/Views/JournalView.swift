@@ -392,7 +392,7 @@ struct JournalView: View {
             .environment(\.locale, locale))
     }
 
-    /// 當天的時間軸：事件色塊、番茄藤、現在線、空檔；日記裡還沒排時段的待辦可拖進來排。
+    /// 當天的時間軸：事件色塊、番茄藤、空檔；日記裡還沒排時段的待辦可拖進來排。
     private var timelinePane: some View {
         let todos = dayTodoLines
         let digest = JournalDayDigest(todos)

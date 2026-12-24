@@ -64,8 +64,8 @@ final class JournalBoardLayoutTests: XCTestCase {
         let week = DayTimelineLayout.week(
             days: [at(0), at(0, day: 18)], events: { self.calendar.isDate($0, inSameDayAs: self.at(0)) ? [early] : [late] },
             availableHeight: 900, calendar: calendar)
-        XCTAssertEqual(week.map(\.startHour), [6, 6])
-        XCTAssertEqual(week.map(\.endHour), [23, 23])
+        let hours = week.map { $0.segments.map { [$0.startHour, $0.endHour] } }
+        XCTAssertEqual(hours, [[[6, 7], [8, 23]], [[6, 7], [8, 23]]], "任何一天有事的小時七天都顯示，7 點那格收起來")
         XCTAssertEqual(week[0].pointsPerHour, week[1].pointsPerHour)
     }
 
@@ -121,7 +121,7 @@ final class JournalBoardLayoutTests: XCTestCase {
     /// 當天的藤，爬到最後一段專注結束的時候（或指定的 `until`）
     private func vine(_ plants: [TomatoVine.Plant], until: Date? = nil) -> TomatoVine.Shape {
         TomatoVine.grow(day: at(0), until: until ?? plants.last?.end ?? at(0), isGrowing: true, plants: plants,
-                        pointsPerMinute: 0.7, calendar: calendar)
+                        pointsPerMinute: 0.7, calendar: calendar, y: { $0.timeIntervalSince(self.at(0)) / 60 * 0.7 })
     }
 
     func testVineClimbsToNowWithoutFocusButBearsNoFruit() {
@@ -136,7 +136,8 @@ final class JournalBoardLayoutTests: XCTestCase {
         for day in 0..<30 {
             let start = calendar.date(byAdding: .day, value: day, to: at(0))!
             let shape = TomatoVine.grow(day: start, until: start.addingTimeInterval(86400), isGrowing: false, plants: [],
-                                        pointsPerMinute: 1, calendar: calendar)
+                                        pointsPerMinute: 1, calendar: calendar,
+                                        y: { $0.timeIntervalSince(start) / 60 })
             for leaf in shape.leaves {
                 XCTAssertGreaterThan(leaf.size, 0)
                 XCTAssertLessThanOrEqual((leaf.pointsRight ? leaf.x : -leaf.x) + 1.6 + leaf.size, TomatoVine.maxReach + 0.001)

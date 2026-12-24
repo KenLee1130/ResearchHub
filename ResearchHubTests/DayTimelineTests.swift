@@ -20,9 +20,9 @@ final class DayTimelineTests: XCTestCase {
         CalendarEvent(title: title, isAllDay: allDay, start: start, end: end)
     }
 
-    private func make(_ events: [CalendarEvent], height: Double = 616,
+    private func make(_ events: [CalendarEvent], focus: [DateInterval] = [], height: Double = 616,
                       rules: DayTimelineLayout.Rules = .init()) -> DayTimelineLayout {
-        DayTimelineLayout.make(day: at(0), events: events, availableHeight: height, rules: rules, calendar: calendar)
+        DayTimelineLayout.make(day: at(0), events: events, focus: focus, availableHeight: height, rules: rules, calendar: calendar)
     }
 
     // MARK: - 範圍
@@ -36,13 +36,53 @@ final class DayTimelineTests: XCTestCase {
         XCTAssertEqual(layout.totalHeight, 616, accuracy: 0.001)
     }
 
-    func testEarlyAndLateEventsStretchTheRangeAndCompressTheAxis() {
+    private func hours(_ layout: DayTimelineLayout) -> [[Int]] { layout.segments.map { [$0.startHour, $0.endHour] } }
+
+    func testLateNightFocusShowsAndTheEmptyHoursFold() {
+        let layout = make([], focus: [DateInterval(start: at(0, 10), end: at(1, 50))], height: 16 * 40 + 18)
+        XCTAssertEqual(hours(layout), [[0, 2], [8, 22]], "0–2 點有專注；2–8 點收起來；8–22 點固定")
+        XCTAssertEqual(layout.pointsPerHour, 40, accuracy: 0.001, "扣掉收起來的 18 點")
+        XCTAssertEqual(layout.folds, [80])
+        XCTAssertEqual(layout.hourMarks.prefix(4).map(\.hour), [0, 1, 2, 8])
+        XCTAssertEqual(layout.y(for: at(1, 30)), 60, accuracy: 0.001)
+        XCTAssertEqual(layout.y(for: at(5)), 80, accuracy: 0.001, "收起來的時刻落在摺處頂端")
+        XCTAssertEqual(layout.y(for: at(9)), 138, accuracy: 0.001)
+        for time in [at(0), at(1, 45), at(8, 15), at(21, 45)] { XCTAssertEqual(layout.date(at: layout.y(for: time)), time) }
+        XCTAssertEqual(layout.date(at: 85), at(2), "摺處上半歸前一段")
+        XCTAssertEqual(layout.date(at: 95), at(8), "下半歸後一段")
+        XCTAssertEqual(layout.totalHeight, 16 * 40 + 18, accuracy: 0.001)
+    }
+
+    func testFocusInsideTheFixedRangeChangesNothing() {
+        XCTAssertEqual(make([], focus: [DateInterval(start: at(9), end: at(10))]), make([]))
+    }
+
+    func testDraggingNeverLandsInFoldedTime() throws {
+        let layout = make([event("夜讀", at(0), at(1)), event("開會", at(8), at(9))], height: 15 * 40 + 18)
+        XCTAssertEqual(hours(layout), [[0, 1], [8, 22]])
+        let meeting = try XCTUnwrap(layout.blocks.last)
+        XCTAssertNil(layout.moving(meeting, by: -5))
+        XCTAssertEqual(layout.moving(meeting, by: -58)?.start, at(0), "拖過摺處就到前一段")
+        XCTAssertEqual(layout.slot(at: 30, minutes: 60).start, at(0), "整段留在 0–1 點")
+    }
+
+    func testDroppingALongItemInAShortLateSegmentEndsByMidnight() {
+        let layout = make([event("收尾", at(23), at(23, 30))])
+        XCTAssertEqual(hours(layout), [[8, 22], [23, 24]])
+        XCTAssertEqual(layout.slot(at: layout.totalHeight, minutes: 120).end, at(0, day: 18))
+    }
+
+    func testFoldedHoursAreNotCountedAsGaps() {
+        let layout = make([event("夜讀", at(0), at(1)), event("開會", at(8), at(22))])
+        XCTAssertTrue(layout.gaps.isEmpty)
+    }
+
+    func testEarlyAndLateEventsShowOnlyTheirHoursAndCompressTheAxis() {
         let layout = make([
             event("早課", at(6, 30), at(7, 30)),
             event("聚餐", at(22, 30), at(23, 45)),
         ])
-        XCTAssertEqual(layout.startHour, 6, "06:30 往下取整點")
-        XCTAssertEqual(layout.endHour, 24, "23:45 往上取整點")
+        XCTAssertEqual(hours(layout), [[6, 24]], "06:30 往下、23:45 往上取整點，跟 8–22 連在一起")
         XCTAssertEqual(layout.pointsPerHour, 616.0 / 18, accuracy: 0.001, "總高度不變，每小時變少")
         XCTAssertFalse(layout.scrolls)
     }

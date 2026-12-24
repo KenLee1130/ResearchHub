@@ -131,12 +131,8 @@ enum JournalPalette {
     static let line = Color(light: 0xE2DEEF, dark: 0x2A2A31)
     /// 過去時間的斜線
     static let hatch = Color(light: 0x1B1726, dark: 0xFFFFFF, lightOpacity: 0.14, darkOpacity: 0.19)
-    /// 「現在」那條橫線（跟番茄的顏色分開）
-    static let now = Color(light: 0x1F6FD6, dark: 0x6CB2FF)
     /// 番茄藤與它攀的直線：logo 的綠
     static let vine = Color(hex: 0x14524C)
-    /// 圖騰番茄的蒂頭：logo 的綠；深色底用提亮的同色系，小小一顆才看得到（editor.html 的 --tomato-leaf 同一組）
-    static let leaf = Color(light: 0x14524C, dark: 0x4FB3A5)
     /// 過了沒做的提醒
     static let missed = Color(light: 0xD02F4B, dark: 0xFF6B81)
 

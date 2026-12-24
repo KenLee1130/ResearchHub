@@ -106,7 +106,7 @@ final class JournalSnapshotTests: XCTestCase {
                 ZStack(alignment: .topLeading) {
                     TomatoVineView(plants: TomatoVine.plants(from: [.init(start: start, end: now, isLive: true)]),
                                    layout: layout, now: now, poleX: 45)
-                    JournalPalette.now.frame(height: 1).offset(y: layout.y(for: now))
+                    Color.blue.frame(height: 1).offset(y: layout.y(for: now))
                 }
                 .frame(width: 100)
             }

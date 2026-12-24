@@ -2,11 +2,11 @@
 import SwiftUI
 import HubCore
 
-/// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的比較小、還沒全紅。
+/// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的是還沒紅的圓環。
 /// 格子放不下就稍微疊在一起；疊到數不出來就畫一顆、旁邊寫幾顆。
 struct TomatoRow: View {
     let minutes: Int
-    private static let size: CGFloat = 16
+    private static let size: CGFloat = 14
 
     private var tomatoes: Double { Double(minutes) / TomatoVine.minutesPerTomato }
     private var count: Int { max(Int((tomatoes - 0.05).rounded(.up)), 1) }   // 差一分鐘不算多一顆
@@ -23,15 +23,11 @@ struct TomatoRow: View {
     }
 
     private func row(step: CGFloat) -> some View {
-        HStack(alignment: .bottom, spacing: step - Self.size) {
+        HStack(spacing: step - Self.size) {
             ForEach(0..<count, id: \.self) { i in
-                let ripeness = min(max(tomatoes - Double(i) + 0.05, 0.3), 1)
-                TomatoMark(size: Self.size * (ripeness >= 1 ? 1 : 0.66 + 0.24 * ripeness),
-                           color: JournalPalette.ripeness(ripeness), isOutlined: true)
-                    .frame(width: Self.size)
+                TomatoMark(size: Self.size, ripeness: min(max(tomatoes - Double(i) + 0.05, 0.3), 1))
             }
         }
-        .frame(height: Self.size, alignment: .bottom)
     }
 }
 
@@ -48,10 +44,10 @@ struct TomatoVineView: View {
         Canvas { context, size in
             let shape = now > layout.day
                 ? TomatoVine.grow(day: layout.day, until: min(now, layout.dayEnd), isGrowing: now < layout.dayEnd,
-                                  plants: plants, pointsPerMinute: layout.pointsPerHour / 60)
+                                  plants: plants, pointsPerMinute: layout.pointsPerHour / 60, y: layout.y(for:))
                 : nil
-            // 長相從半夜算起，軸從 `startHour` 開始：往上移，超出軸的部分 Canvas 會裁掉
-            let vine = moved(context, -Double(layout.startHour) * layout.pointsPerHour)
+            var vine = context
+            vine.translateBy(x: poleX, y: 0)
             // 由後往前：繞到後面的莖 → 直線 → 葉、前面的莖、果
             if let shape {
                 stroke(visibleStem(shape), front: false, in: vine, color: JournalPalette.vine, width: 2.6)
@@ -65,12 +61,6 @@ struct TomatoVineView: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-
-    private func moved(_ context: GraphicsContext, _ y: CGFloat) -> GraphicsContext {
-        var context = context
-        context.translateBy(x: poleX, y: y)
-        return context
     }
 
     private func drawFront(_ shape: TomatoVine.Shape, in context: GraphicsContext) {
@@ -89,7 +79,9 @@ struct TomatoVineView: View {
                 stalk.addQuadCurve(to: CGPoint(x: fruit.x, y: fruit.y), control: CGPoint(x: fruit.x, y: truss.y - 2))
                 context.stroke(stalk, with: .color(JournalPalette.vine), lineWidth: 1)
             }
-            for fruit in truss.fruits { draw(fruit, in: context) }
+            for fruit in truss.fruits {
+                TomatoSeal.draw(ripeness: fruit.ripeness, radius: fruit.radius, at: CGPoint(x: fruit.x, y: fruit.y), in: context)
+            }
         }
     }
 
@@ -140,42 +132,6 @@ struct TomatoVineView: View {
         path.addQuadCurve(to: CGPoint(x: 1.3, y: 0), control: CGPoint(x: 1.1, y: 6.4))
         path.closeSubpath()
         return path.applying(CGAffineTransform(translationX: tip.x, y: tip.y).scaledBy(x: scale, y: scale))
-    }
-
-    /// 一顆圓章：花苞 → 照進度填、由綠到黃到紅 → 滿了是紅章
-    private func draw(_ fruit: TomatoVine.Fruit, in context: GraphicsContext) {
-        var context = context
-        context.translateBy(x: fruit.x, y: fruit.y)
-        let r = fruit.radius
-        let color = JournalPalette.ripeness(fruit.ripeness)
-        func circle(_ radius: Double) -> Path { Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)) }
-        func polygon(_ points: [(Double, Double)]) -> Path {
-            var path = Path()
-            path.addLines(points.map { CGPoint(x: $0.0 * r, y: $0.1 * r) })
-            path.closeSubpath()
-            return path
-        }
-        if fruit.ripeness <= 0 {
-            let bud = polygon([(0, -0.62), (0.62, 0), (0, 0.62), (-0.62, 0)])
-            context.fill(bud, with: .color(JournalPalette.grid))
-            context.stroke(bud, with: .color(JournalPalette.vine), lineWidth: 0.9)
-        } else if fruit.ripeness < 1 {
-            context.fill(circle(r), with: .color(JournalPalette.grid))
-            context.stroke(circle(r), with: .color(color), lineWidth: 1)
-            var wedge = Path()
-            wedge.move(to: .zero)
-            wedge.addArc(center: .zero, radius: r * 0.66, startAngle: .degrees(-90),
-                         endAngle: .degrees(-90 + 360 * fruit.ripeness), clockwise: false)
-            wedge.closeSubpath()
-            context.fill(wedge, with: .color(color))
-        } else {
-            context.fill(circle(r + 0.9), with: .color(JournalPalette.grid))
-            context.fill(circle(r), with: .color(color))
-            context.stroke(circle(r * 0.62), with: .color(JournalPalette.grid), lineWidth: 0.8)
-            context.fill(polygon([(0, -0.42), (0.13, -0.13), (0.42, 0), (0.13, 0.13),
-                                  (0, 0.42), (-0.13, 0.13), (-0.42, 0), (-0.13, -0.13)]),
-                         with: .color(JournalPalette.grid))
-        }
     }
 }
 

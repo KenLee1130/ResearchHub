@@ -3,7 +3,7 @@ import Foundation
 /// 日記分頁「今天的時間軸」的版面：一天的事件 → 每一塊的位置與高度。
 ///
 /// 純計算、不碰畫面。三件事在這裡決定，view 只負責畫：
-///   1. **範圍自適應**：預設 08–22；有更早或更晚的事件就往外延伸到整點。
+///   1. **範圍自適應**：08–22 固定顯示；其他時間只顯示有事件或專注的那幾個小時，沒事的收起來（`segments`）。
 ///   2. **壓縮不捲動**：軸的總高度固定＝給的高度，每小時的點數＝高度 ÷ 小時數；
 ///      壓到 `minPointsPerHour` 以下才改成可捲動（這時每小時固定用下限值）。
 ///   3. **重疊排欄**：時間重疊的事件並排成幾欄，不互相蓋住；沒重疊的那段時間填滿整個寬度（`Block.pieces`）。
@@ -51,31 +51,49 @@ public struct DayTimelineLayout: Equatable, Sendable {
         public var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
     }
 
+    /// 軸上連續顯示的一段小時；兩段之間是收起來的時間。
+    public struct Segment: Equatable, Sendable {
+        public let startHour: Int
+        public let endHour: Int
+        /// 這段頂端距軸頂的點數
+        public let y: Double
+    }
+
+    /// 一條整點線
+    public struct HourMark: Equatable, Sendable {
+        public let hour: Int
+        public let y: Double
+    }
+
     /// 可調的規則；預設值就是設計稿上的數字。
     public struct Rules: Equatable, Sendable {
-        /// 沒有更早的事件時，軸從幾點開始
+        /// 固定顯示的範圍從幾點開始
         public var defaultStartHour: Int
-        /// 沒有更晚的事件時，軸到幾點結束
+        /// 固定顯示的範圍到幾點結束
         public var defaultEndHour: Int
         /// 每小時最少幾點；再壓就改捲動
         public var minPointsPerHour: Double
         /// 空檔至少幾分鐘才列出來
         public var minGapMinutes: Int
+        /// 收起來的一段時間在軸上佔幾點高（放得下上下兩個小時數字）
+        public var foldHeight: Double
 
         public init(defaultStartHour: Int = 8, defaultEndHour: Int = 22,
-                    minPointsPerHour: Double = 24, minGapMinutes: Int = 60) {
+                    minPointsPerHour: Double = 24, minGapMinutes: Int = 60, foldHeight: Double = 18) {
             self.defaultStartHour = min(max(defaultStartHour, 0), 23)
             self.defaultEndHour = min(max(defaultEndHour, self.defaultStartHour + 1), 24)
             self.minPointsPerHour = max(minPointsPerHour, 1)
             self.minGapMinutes = max(minGapMinutes, 1)
+            self.foldHeight = max(foldHeight, 0)
         }
     }
 
     /// 這一天（當天 00:00）
     public let day: Date
-    /// 軸的範圍（整點；`endHour` 最大 24）
-    public let startHour: Int
-    public let endHour: Int
+    /// 顯示出來的時間，由早到晚，至少一段
+    public let segments: [Segment]
+    /// 收起來的一段佔幾點高
+    public let foldHeight: Double
     /// 每小時幾點
     public let pointsPerHour: Double
     /// 壓到下限了，view 要用 ScrollView
@@ -85,9 +103,24 @@ public struct DayTimelineLayout: Equatable, Sendable {
 
     private let calendar: Calendar
 
-    public var totalHeight: Double { Double(endHour - startHour) * pointsPerHour }
-    /// 每個整點（標籤用；24 代表午夜，顯示時取 `% 24`）
-    public var hours: [Int] { Array(startHour..<endHour) }
+    /// 軸的頭尾（整點；`endHour` 最大 24）
+    public var startHour: Int { segments[0].startHour }
+    public var endHour: Int { segments[segments.count - 1].endHour }
+    public var totalHeight: Double { bottom(of: segments[segments.count - 1]) }
+    /// 每條整點線，收起來的地方上下各一條；軸的最底下不算
+    public var hourMarks: [HourMark] {
+        segments.flatMap { segment in
+            (segment.startHour...segment.endHour).map {
+                HourMark(hour: $0, y: segment.y + Double($0 - segment.startHour) * pointsPerHour)
+            }
+        }.dropLast()
+    }
+    /// 每個收起來的地方，頂端距軸頂的點數
+    public var folds: [Double] { segments.dropLast().map(bottom(of:)) }
+
+    private func bottom(of segment: Segment) -> Double {
+        segment.y + Double(segment.endHour - segment.startHour) * pointsPerHour
+    }
     /// 已排進軸的總分鐘（重疊的不重複算）
     public var scheduledMinutes: Int {
         mergedIntervals(blocks).reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }
@@ -95,28 +128,39 @@ public struct DayTimelineLayout: Equatable, Sendable {
 
     // MARK: - 建立
 
-    public static func make(day: Date, events: [CalendarEvent], availableHeight: Double,
+    /// `focus` 是當天的專注紀錄：固定範圍以外，有專注的時段也要顯示。
+    public static func make(day: Date, events: [CalendarEvent], focus: [DateInterval] = [], availableHeight: Double,
                             rules: Rules = Rules(), calendar: Calendar = .current) -> DayTimelineLayout {
-        let dayStart = calendar.startOfDay(for: day)
-        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        make(day: day, events: events, hours: shownHours(day: day, events: events, focus: focus, rules: rules, calendar: calendar),
+             availableHeight: availableHeight, rules: rules, calendar: calendar)
+    }
+
+    private static func make(day: Date, events: [CalendarEvent], hours: Set<Int>, availableHeight: Double,
+                             rules: Rules, calendar: Calendar) -> DayTimelineLayout {
+        let (dayStart, dayEnd) = bounds(of: day, calendar: calendar)
 
         // 1. 裁到當天、丟掉全天與裁完沒長度的
         let clipped = clip(events, from: dayStart, to: dayEnd)
 
-        // 2. 範圍：預設值往外撐到涵蓋最早／最晚的事件
-        let range = hourRange(clipped.map { ($0.start, $0.end) }, dayStart: dayStart, rules: rules)
-        let startHour = range.lowerBound, endHour = range.upperBound
-        func hourFraction(_ date: Date) -> Double { date.timeIntervalSince(dayStart) / 3600 }
-
-        // 3. 每小時幾點：高度 ÷ 小時數，壓到下限就改捲動
-        let hours = Double(endHour - startHour)
-        var pointsPerHour = max(availableHeight, 0) / hours
+        // 2. 每小時幾點：扣掉收起來的地方，剩下的高度 ÷ 顯示的小時數，壓到下限就改捲動
+        let runs = contiguousRuns(hours)
+        var pointsPerHour = max(availableHeight - Double(runs.count - 1) * rules.foldHeight, 0) / Double(hours.count)
         var scrolls = false
         if pointsPerHour < rules.minPointsPerHour {
             pointsPerHour = rules.minPointsPerHour
             scrolls = true
         }
-        func y(_ date: Date) -> Double { (hourFraction(date) - Double(startHour)) * pointsPerHour }
+
+        // 3. 每段連續的小時放在哪
+        var segments: [Segment] = []
+        var top = 0.0
+        for run in runs {
+            segments.append(Segment(startHour: run.lowerBound, endHour: run.upperBound, y: top))
+            top += Double(run.count) * pointsPerHour + rules.foldHeight
+        }
+        func y(_ date: Date) -> Double {
+            position(of: date.timeIntervalSince(dayStart) / 3600, in: segments, pointsPerHour: pointsPerHour)
+        }
 
         // 4. 重疊排欄：同一群（區間連在一起）裡貪婪找第一個空的欄
         var blocks: [Block] = []
@@ -144,40 +188,40 @@ public struct DayTimelineLayout: Equatable, Sendable {
         }
         flush()
 
-        // 5. 空檔：範圍頭尾與各群之間，夠長的才列
-        let rangeStart = dayStart.addingTimeInterval(Double(startHour) * 3600)
-        let rangeEnd = dayStart.addingTimeInterval(Double(endHour) * 3600)
+        // 5. 空檔：每段顯示的時間裡，頭尾與各群之間夠長的才列（收起來的時間不算）
+        let busy = mergedIntervals(blocks)
         var gaps: [Gap] = []
-        var cursor = rangeStart
-        for busy in mergedIntervals(blocks) + [(start: rangeEnd, end: rangeEnd)] {
-            let gapEnd = min(busy.start, rangeEnd)
-            if gapEnd.timeIntervalSince(cursor) >= Double(rules.minGapMinutes) * 60 {
-                gaps.append(Gap(start: cursor, end: gapEnd, y: y(cursor), height: y(gapEnd) - y(cursor)))
+        for segment in segments {
+            let segmentEnd = dayStart.addingTimeInterval(Double(segment.endHour) * 3600)
+            var cursor = dayStart.addingTimeInterval(Double(segment.startHour) * 3600)
+            for interval in busy.filter({ $0.end > cursor && $0.start < segmentEnd }) + [(start: segmentEnd, end: segmentEnd)] {
+                if interval.start.timeIntervalSince(cursor) >= Double(rules.minGapMinutes) * 60 {
+                    gaps.append(Gap(start: cursor, end: interval.start, y: y(cursor), height: y(interval.start) - y(cursor)))
+                }
+                cursor = max(cursor, interval.end)
             }
-            cursor = max(cursor, busy.end)
         }
 
-        return DayTimelineLayout(day: dayStart, startHour: startHour, endHour: endHour,
+        return DayTimelineLayout(day: dayStart, segments: segments, foldHeight: rules.foldHeight,
                                  pointsPerHour: pointsPerHour, scrolls: scrolls,
                                  blocks: blocks, gaps: gaps, calendar: calendar)
     }
 
-    /// 一整週共用同一組小時刻度：範圍取七天裡最早到最晚的，每天各自排欄。
+    /// 一整週共用同一組小時刻度：七天裡任何一天有事件的小時都顯示，每天各自排欄。
     public static func week(days: [Date], events: (Date) -> [CalendarEvent], availableHeight: Double,
                             rules: Rules = Rules(), calendar: Calendar = .current) -> [DayTimelineLayout] {
         let perDay = days.map { (day: $0, events: events($0)) }
-        var shared = rules
-        for (day, events) in perDay {
-            let dayStart = calendar.startOfDay(for: day)
-            let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
-            let range = hourRange(clip(events, from: dayStart, to: dayEnd).map { ($0.start, $0.end) },
-                                  dayStart: dayStart, rules: shared)
-            shared.defaultStartHour = range.lowerBound
-            shared.defaultEndHour = range.upperBound
+        let shared = perDay.reduce(into: Set<Int>()) {
+            $0.formUnion(shownHours(day: $1.day, events: $1.events, focus: [], rules: rules, calendar: calendar))
         }
         return perDay.map {
-            make(day: $0.day, events: $0.events, availableHeight: availableHeight, rules: shared, calendar: calendar)
+            make(day: $0.day, events: $0.events, hours: shared, availableHeight: availableHeight, rules: rules, calendar: calendar)
         }
+    }
+
+    private static func bounds(of day: Date, calendar: Calendar) -> (start: Date, end: Date) {
+        let start = calendar.startOfDay(for: day)
+        return (start, calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400))
     }
 
     private static func clip(_ events: [CalendarEvent], from dayStart: Date,
@@ -194,19 +238,39 @@ public struct DayTimelineLayout: Equatable, Sendable {
         }
     }
 
-    private static func hourRange(_ spans: [(start: Date, end: Date)], dayStart: Date, rules: Rules) -> ClosedRange<Int> {
-        func hourFraction(_ date: Date) -> Double { date.timeIntervalSince(dayStart) / 3600 }
-        var startHour = rules.defaultStartHour
-        var endHour = rules.defaultEndHour
-        if let earliest = spans.map(\.start).min() {
-            startHour = min(startHour, Int(hourFraction(earliest).rounded(.down)))
+    /// 要顯示哪幾個小時（9 代表 9:00–10:00）：固定範圍，加上事件與專注碰到的每個小時。
+    private static func shownHours(day: Date, events: [CalendarEvent], focus: [DateInterval], rules: Rules,
+                                   calendar: Calendar) -> Set<Int> {
+        let (dayStart, dayEnd) = bounds(of: day, calendar: calendar)
+        let spans = clip(events, from: dayStart, to: dayEnd).map { ($0.start, $0.end) } + focus.map { ($0.start, $0.end) }
+        var hours = Set(rules.defaultStartHour..<rules.defaultEndHour)
+        for (start, end) in spans {
+            let first = max(Int((start.timeIntervalSince(dayStart) / 3600).rounded(.down)), 0)
+            let last = min(Int((end.timeIntervalSince(dayStart) / 3600).rounded(.up)), 24)
+            if first < last { hours.formUnion(first..<last) }
         }
-        if let latest = spans.map(\.end).max() {
-            endHour = max(endHour, Int(hourFraction(latest).rounded(.up)))
+        return hours
+    }
+
+    private static func contiguousRuns(_ hours: Set<Int>) -> [Range<Int>] {
+        var runs: [Range<Int>] = []
+        for hour in hours.sorted() {
+            if let last = runs.last, last.upperBound == hour {
+                runs[runs.count - 1] = last.lowerBound..<hour + 1
+            } else {
+                runs.append(hour..<hour + 1)
+            }
         }
-        startHour = max(startHour, 0)
-        endHour = min(max(endHour, startHour + 1), 24)
-        return startHour...endHour
+        return runs
+    }
+
+    /// 當天第 `hour` 小時（可小數）在軸上的位置；收起來的時刻落在那個摺處的頂端，超出軸就夾在兩端。
+    private static func position(of hour: Double, in segments: [Segment], pointsPerHour: Double) -> Double {
+        var result = 0.0
+        for segment in segments where hour >= Double(segment.startHour) {
+            result = segment.y + (min(hour, Double(segment.endHour)) - Double(segment.startHour)) * pointsPerHour
+        }
+        return result
     }
 
     private struct ColumnSpan {
@@ -235,36 +299,37 @@ public struct DayTimelineLayout: Equatable, Sendable {
 
     // MARK: - 座標 ↔ 時間
 
-    /// 某個時刻在軸上的位置（超出範圍就夾在兩端）。
+    /// 某個時刻在軸上的位置（收起來的時刻落在摺處頂端，超出範圍就夾在兩端）。
     public func y(for date: Date) -> Double {
-        let hours = date.timeIntervalSince(day) / 3600 - Double(startHour)
-        return min(max(hours, 0), Double(endHour - startHour)) * pointsPerHour
+        Self.position(of: date.timeIntervalSince(day) / 3600, in: segments, pointsPerHour: pointsPerHour)
+    }
+
+    /// 軸上這個位置屬於哪一段；落在摺處就給比較近的那段。
+    private func segment(at y: Double) -> Segment {
+        segments.first { y <= bottom(of: $0) + foldHeight / 2 } ?? segments[segments.count - 1]
+    }
+
+    /// 某一段的頭尾時刻
+    private func range(of segment: Segment) -> (start: Date, end: Date) {
+        (day.addingTimeInterval(Double(segment.startHour) * 3600), day.addingTimeInterval(Double(segment.endHour) * 3600))
     }
 
     // MARK: - 拖色塊
 
     /// 色塊整塊往下拖 `dy` 點（往上為負）之後的新時段：長度不變、開始時刻對齊 `snapMinutes`、
-    /// 不跑出軸的範圍。跨日的事件（色塊被裁過）不能拖，回 nil；沒動到也回 nil。
+    /// 不跑出軸的範圍，也不跨進收起來的時間。跨日的事件（色塊被裁過）不能拖，回 nil；沒動到也回 nil。
     public func moving(_ block: Block, by dy: Double, snapMinutes: Int = 15) -> (start: Date, end: Date)? {
         guard block.start == block.event.start, block.end == block.event.end else { return nil }
-        let duration = block.end.timeIntervalSince(block.start)
-        let rangeStart = day.addingTimeInterval(Double(startHour) * 3600)
-        let rangeEnd = day.addingTimeInterval(Double(endHour) * 3600)
-        guard duration > 0, duration <= rangeEnd.timeIntervalSince(rangeStart) else { return nil }
-        let raw = block.start.addingTimeInterval(dy / pointsPerHour * 3600)
-        var start = snapped(raw, minutes: snapMinutes)
-        start = min(max(start, rangeStart), rangeEnd.addingTimeInterval(-duration))
+        let start = self.start(at: block.y + dy, duration: block.end.timeIntervalSince(block.start), snapMinutes: snapMinutes)
         guard start != block.start else { return nil }
-        return (start, start.addingTimeInterval(duration))
+        return (start, start.addingTimeInterval(block.end.timeIntervalSince(block.start)))
     }
 
     /// 拉色塊底邊 `dy` 點之後的新時段：只改結束時刻（對齊 `snapMinutes`），至少留一格、不超出範圍。
     public func resizing(_ block: Block, by dy: Double, snapMinutes: Int = 15) -> (start: Date, end: Date)? {
         guard block.start == block.event.start, block.end == block.event.end else { return nil }
-        let rangeEnd = day.addingTimeInterval(Double(endHour) * 3600)
-        let raw = block.end.addingTimeInterval(dy / pointsPerHour * 3600)
-        var end = snapped(raw, minutes: snapMinutes)
-        end = min(max(end, block.start.addingTimeInterval(Double(max(snapMinutes, 1)) * 60)), max(rangeEnd, block.end))
+        let end = max(date(at: block.y + block.height + dy, snapMinutes: snapMinutes),
+                      block.start.addingTimeInterval(Double(max(snapMinutes, 1)) * 60))
         guard end != block.end else { return nil }
         return (block.start, end)
     }
@@ -273,11 +338,17 @@ public struct DayTimelineLayout: Equatable, Sendable {
     /// 從清單拖一件事進來、或把色塊拖到別天時用。
     public func slot(at y: Double, minutes: Int, snapMinutes: Int = 15) -> (start: Date, end: Date) {
         let duration = Double(max(minutes, snapMinutes)) * 60
-        let rangeStart = day.addingTimeInterval(Double(startHour) * 3600)
-        let rangeEnd = day.addingTimeInterval(Double(endHour) * 3600)
-        let raw = rangeStart.addingTimeInterval(y / pointsPerHour * 3600)
-        let start = max(min(snapped(raw, minutes: snapMinutes), rangeEnd.addingTimeInterval(-duration)), rangeStart)
+        let start = self.start(at: y, duration: duration, snapMinutes: snapMinutes)
         return (start, start.addingTimeInterval(duration))
+    }
+
+    /// 頂端放在 `y` 的一段從幾點開始：整段留在那一段顯示的時間裡；比它還長就從頭放起，但不超過半夜。
+    private func start(at y: Double, duration: TimeInterval, snapMinutes: Int) -> Date {
+        let segment = self.segment(at: y)
+        let (first, last) = range(of: segment)
+        let raw = first.addingTimeInterval((y - segment.y) / pointsPerHour * 3600)
+        let start = max(min(snapped(raw, minutes: snapMinutes), last.addingTimeInterval(-duration)), first)
+        return max(min(start, day.addingTimeInterval(86_400 - duration)), day)
     }
 
     private func snapped(_ date: Date, minutes: Int) -> Date {
@@ -286,13 +357,12 @@ public struct DayTimelineLayout: Equatable, Sendable {
         return day.addingTimeInterval((seconds / snap).rounded() * snap)
     }
 
-    /// 軸上某個位置對應的時刻，對齊到 `snapMinutes`（拖放用），夾在範圍內。
+    /// 軸上某個位置對應的時刻，對齊到 `snapMinutes`（拖放用），夾在顯示的時間裡。
     public func date(at y: Double, snapMinutes: Int = 15) -> Date {
-        let snap = Double(max(snapMinutes, 1)) * 60
-        let seconds = (Double(startHour) + min(max(y, 0), totalHeight) / pointsPerHour) * 3600
-        let snapped = (seconds / snap).rounded() * snap
-        let clamped = min(max(snapped, Double(startHour) * 3600), Double(endHour) * 3600)
-        return day.addingTimeInterval(clamped)
+        let segment = self.segment(at: y)
+        let (first, last) = range(of: segment)
+        let raw = first.addingTimeInterval((y - segment.y) / pointsPerHour * 3600)
+        return min(max(snapped(raw, minutes: snapMinutes), first), last)
     }
 
     /// 這一天的結束（隔天 00:00），拖放時算結束時間不要超過它。
@@ -303,7 +373,7 @@ public struct DayTimelineLayout: Equatable, Sendable {
     // MARK: - Equatable（Calendar 不比）
 
     public static func == (lhs: DayTimelineLayout, rhs: DayTimelineLayout) -> Bool {
-        lhs.day == rhs.day && lhs.startHour == rhs.startHour && lhs.endHour == rhs.endHour
+        lhs.day == rhs.day && lhs.segments == rhs.segments
             && lhs.pointsPerHour == rhs.pointsPerHour && lhs.scrolls == rhs.scrolls
             && lhs.blocks == rhs.blocks && lhs.gaps == rhs.gaps
     }

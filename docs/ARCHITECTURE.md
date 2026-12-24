@@ -337,7 +337,7 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   排出去的段就是 `events.json` 的事件，`planID` ＝ 清單上那件事的 `id`；**時數一律從事件加總**，不先估、不另存。
   過了沒做的段退回清單時事件留著（週檢討的執行率要算它），只把 id 記進 `returned`。
 - ② HubCore 純計算（測試 `JournalBoardLayoutTests`）：`DayTimelineLayout.Block.pieces`（只在重疊的時間變窄）、
-  `.week(…)`（七天共用一組小時刻度）、`TimelineBlockShape`（色塊外框與字怎麼排）、`TomatoVine`（番茄藤：從半夜爬到「現在」，
+  `.week(…)`（七天共用一組小時刻度）、`.segments`（固定範圍以外只顯示有事件或專注的小時，其餘收成 `AxisFold` 一條波浪線）、`TimelineBlockShape`（色塊外框與字怎麼排）、`TomatoVine`（番茄藤：從軸頂爬到「現在」，
   有專注的地方才結番茄、每 25 分鐘一顆；長相由日期與開始時刻決定，之後只會往下長、不會重排）、`PlanIcon`（自己挑的 → 名稱關鍵字 → 第一個字）、`PlanListRow`。
   HubStore（測試 `JournalBoardStoreTests`）：`PlanItemStore`、`JournalDayDigest`（一天日記 → 每段做了沒、還有哪些待辦；
   同名的段用時刻分辨）、`PlannedLineEditing`（打勾、收回時日記那一行怎麼改，都是舊文字 → 新文字）。

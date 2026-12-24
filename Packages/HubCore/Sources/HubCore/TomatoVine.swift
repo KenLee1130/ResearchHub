@@ -1,6 +1,6 @@
 import Foundation
 
-/// 番茄藤：日檢視左欄的專注紀錄。一條直線立在小時數字和色塊中間，藤纏著它從半夜一路爬到「現在」，
+/// 番茄藤：日檢視左欄的專注紀錄。一條直線立在小時數字和色塊中間，藤纏著它從軸頂一路爬到「現在」，
 /// 有番茄鐘紀錄的地方才結番茄，每專注 25 分鐘紅一顆。
 ///
 /// 分兩步，都是純計算：`plants` 把相鄰的專注接成一株（一起結果的一段），`grow` 決定整天的藤與果；畫在 app 的
@@ -65,7 +65,7 @@ public enum TomatoVine {
         return result
     }
 
-    // MARK: - 長相（原點在直線上、當天半夜，單位是點）
+    // MARK: - 長相（原點在直線上、軸的頂端，單位是點）
 
     public struct StemPoint: Equatable, Sendable {
         public let x: Double
@@ -110,18 +110,18 @@ public enum TomatoVine {
         public let height: Double
     }
 
-    /// `day` 是當天半夜，藤爬到 `until`。
+    /// `day` 是當天半夜，藤爬到 `until`。`y` 是某個時刻在軸上的位置：軸會收起沒事的深夜，藤照著軸長，不會斷開。
     public static func grow(day: Date, until: Date, isGrowing: Bool, plants: [Plant],
-                            pointsPerMinute: Double, calendar: Calendar = .current) -> Shape {
+                            pointsPerMinute: Double, calendar: Calendar = .current, y: (Date) -> Double) -> Shape {
         let seed = self.seed(for: day, calendar: calendar)
-        let height = max(until.timeIntervalSince(day) / 60 * pointsPerMinute, 0)
+        let height = max(y(until), 0)
         let stem = growStem(seed: seed, height: height)
         func stemX(_ y: Double) -> Double { stem[min(max(Int(y.rounded()), 0), stem.count - 1)].x }
         return Shape(stem: stem,
                      leaves: growLeaves(seed: seed, height: height, stemX: stemX),
                      trusses: plants.flatMap {
                          growTrusses(seed: self.seed(for: $0.start, calendar: calendar), plant: $0,
-                                     top: $0.start.timeIntervalSince(day) / 60 * pointsPerMinute,
+                                     top: y($0.start),
                                      pointsPerMinute: pointsPerMinute, stemX: stemX)
                      },
                      isGrowing: isGrowing, height: height)

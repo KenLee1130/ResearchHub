@@ -2555,12 +2555,12 @@
         }
       }
     },
-    "日記分頁的時間軸預設顯示這個範圍；當天有更早或更晚的行程會自動延伸。": {
+    "日記分頁的時間軸固定顯示這個範圍；其他時間只顯示有行程或番茄鐘的時段。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The journal timeline shows this range by default; it extends automatically when the day has earlier or later events."
+            "value": "The journal timeline always shows this range; other hours appear only when they have events or focus sessions."
           }
         }
       }
@@ -5784,16 +5784,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "The list is empty. Add something above."
-          }
-        }
-      }
-    },
-    "現在 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Now %@"
           }
         }
       }
