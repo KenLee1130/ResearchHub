@@ -1157,6 +1157,16 @@
         }
       }
     },
+    "重複到目標日為止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeats until the target date"
+          }
+        }
+      }
+    },
     "再記一件事…": {
       "localizations": {
         "en": {
@@ -5274,6 +5284,794 @@
           "stringUnit": {
             "state": "translated",
             "value": "🍅 Pomodoro complete"
+          }
+        }
+      }
+    },
+    "emoji 或一個字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emoji or one character"
+          }
+        }
+      }
+    },
+    "「%@」的圖示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon for “%@”"
+          }
+        }
+      }
+    },
+    "・剩 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · %lld left"
+          }
+        }
+      }
+    },
+    "一行一件，不用先估時間": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One per line, no estimate needed"
+          }
+        }
+      }
+    },
+    "作業": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homework"
+          }
+        }
+      }
+    },
+    "信件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mail"
+          }
+        }
+      }
+    },
+    "做完 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ done"
+          }
+        }
+      }
+    },
+    "做完了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "做完的待辦：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done: "
+          }
+        }
+      }
+    },
+    "做過的時段都會留在行事曆上。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past blocks always stay on the calendar."
+          }
+        }
+      }
+    },
+    "全部退回左邊": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send all back to the list"
+          }
+        }
+      }
+    },
+    "加一件待辦，Enter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a to-do, then Enter"
+          }
+        }
+      }
+    },
+    "加進清單": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to the list"
+          }
+        }
+      }
+    },
+    "匯出全部事件（.ics）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export all events (.ics)…"
+          }
+        }
+      }
+    },
+    "取消上一個動作（⌘Z）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo the last action (⌘Z)"
+          }
+        }
+      }
+    },
+    "只從清單拿掉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from the list only"
+          }
+        }
+      }
+    },
+    "吃喝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Food"
+          }
+        }
+      }
+    },
+    "回顧": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review"
+          }
+        }
+      }
+    },
+    "家務": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        }
+      }
+    },
+    "寫作": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing"
+          }
+        }
+      }
+    },
+    "專注 %@，%lld 分鐘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focused %1$@, %2$lld min"
+          }
+        }
+      }
+    },
+    "專注 %@，約 %@ 顆番茄（一顆 25 分鐘）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focused %1$@, about %2$@ tomatoes (25 min each)"
+          }
+        }
+      }
+    },
+    "往前（⌘⌥←）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back (⌘⌥←)"
+          }
+        }
+      }
+    },
+    "往後（⌘⌥→）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forward (⌘⌥→)"
+          }
+        }
+      }
+    },
+    "待辦：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To-do: "
+          }
+        }
+      }
+    },
+    "從清單拿掉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from the list"
+          }
+        }
+      }
+    },
+    "從清單拿掉「%@」？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@” from the list?"
+          }
+        }
+      }
+    },
+    "從行事曆拿掉，這件事留在「要排的事」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takes it off the calendar; the item stays under “To schedule”"
+          }
+        }
+      }
+    },
+    "復原": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo"
+          }
+        }
+      }
+    },
+    "或用任何 emoji、一個字（按 ⌃⌘空白鍵選 emoji）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or any emoji or single character (⌃⌘Space opens the emoji picker)"
+          }
+        }
+      }
+    },
+    "打開這天的日記": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this day's journal"
+          }
+        }
+      }
+    },
+    "把這些事標成要重排；行事曆上原本的時段會留著": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marks these to be rescheduled; the original blocks stay on the calendar"
+          }
+        }
+      }
+    },
+    "拖到下面的時間軸排時段（長度用 @est，沒有就 1 小時）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag onto the timeline below to schedule it (length from @est, or 1 hour)"
+          }
+        }
+      }
+    },
+    "拖到下面的時間軸，整組排一塊（長度用 @est，沒有就子項加總）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag onto the timeline below to schedule the whole group (length from @est, or the sum of its sub-items)"
+          }
+        }
+      }
+    },
+    "拖到右邊的某一天；也可以先點一下，再點要放的位置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag onto a day on the right, or click an item and then the spot."
+          }
+        }
+      }
+    },
+    "拖進去先給多長": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting length"
+          }
+        }
+      }
+    },
+    "排了 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ planned"
+          }
+        }
+      }
+    },
+    "採買": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shopping"
+          }
+        }
+      }
+    },
+    "換圖示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change icon"
+          }
+        }
+      }
+    },
+    "改回沒做完": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark as not done"
+          }
+        }
+      }
+    },
+    "改時間、名稱、圖示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change time, name or icon"
+          }
+        }
+      }
+    },
+    "放進行事曆後再拉色塊的底邊改長度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once it is on the calendar, drag the block's bottom edge to change its length"
+          }
+        }
+      }
+    },
+    "數據": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data"
+          }
+        }
+      }
+    },
+    "更多": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        }
+      }
+    },
+    "月曆上的圖示，點一下可以換": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon on the month view. Click to change it."
+          }
+        }
+      }
+    },
+    "有 %lld 段沒做到，要重排": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld missed, to reschedule"
+          }
+        }
+      }
+    },
+    "標成要重排；行事曆上原本的時段會留著": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marks it to be rescheduled; the original block stays on the calendar"
+          }
+        }
+      }
+    },
+    "檢視": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View"
+          }
+        }
+      }
+    },
+    "正在專注，%@ 開始，%lld 分鐘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focusing since %1$@, %2$lld min"
+          }
+        }
+      }
+    },
+    "清單是空的，在上面加一件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list is empty. Add something above."
+          }
+        }
+      }
+    },
+    "現在 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now %@"
+          }
+        }
+      }
+    },
+    "用這個": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this"
+          }
+        }
+      }
+    },
+    "程式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code"
+          }
+        }
+      }
+    },
+    "空": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free"
+          }
+        }
+      }
+    },
+    "第一個字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First letter"
+          }
+        }
+      }
+    },
+    "筆記：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes: %@"
+          }
+        }
+      }
+    },
+    "簡報": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slides"
+          }
+        }
+      }
+    },
+    "自動": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto"
+          }
+        }
+      }
+    },
+    "要排的事": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To schedule"
+          }
+        }
+      }
+    },
+    "規劃一個目標…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan a goal…"
+          }
+        }
+      }
+    },
+    "討論": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meeting"
+          }
+        }
+      }
+    },
+    "退回左邊的清單": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send back to the list"
+          }
+        }
+      }
+    },
+    "這一週": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This week"
+          }
+        }
+      }
+    },
+    "這一週有 %lld 段過了還沒做（虛線），共 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld blocks this week passed without being done (dashed), %2$@ in total"
+          }
+        }
+      }
+    },
+    "這個月": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This month"
+          }
+        }
+      }
+    },
+    "這天還沒寫東西。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing written on this day yet."
+          }
+        }
+      }
+    },
+    "連還沒做的 %lld 段一起刪掉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also delete %lld upcoming blocks"
+          }
+        }
+      }
+    },
+    "運動": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exercise"
+          }
+        }
+      }
+    },
+    "還有 %lld 件：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld more:"
+          }
+        }
+      }
+    },
+    "還沒排": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not scheduled yet"
+          }
+        }
+      }
+    },
+    "閱讀": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading"
+          }
+        }
+      }
+    },
+    "點右邊的位置，把「%@」放進去。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click a spot on the right to place “%@”."
+          }
+        }
+      }
+    },
+    "，做完了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", done"
+          }
+        }
+      }
+    },
+    "，過了沒做": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", passed without being done"
+          }
+        }
+      }
+    },
+    "journal.page.month": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Month"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月"
+          }
+        }
+      }
+    },
+    "journal.page.week": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Week"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "週"
+          }
+        }
+      }
+    },
+    "journal.page.day": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日"
           }
         }
       }

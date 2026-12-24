@@ -167,6 +167,11 @@ public enum PlanScheduler {
             + "（合計 \(durationText(request.totalMinutes))，每段 \(durationText(request.sessionMinutes))）。"
     }
 
+    /// `notes(for:number:total:)` 寫的那一句（不是使用者自己寫的內容）
+    public static func isGeneratedNote(_ line: String) -> Bool {
+        line.range(of: #"^「.*」規劃的第 \d+ 段，共 \d+ 段（合計 .*，每段 .*）。$"#, options: .regularExpression) != nil
+    }
+
     static func durationText(_ minutes: Int) -> String {
         let h = minutes / 60, m = minutes % 60
         if m == 0 { return "\(h) 小時" }

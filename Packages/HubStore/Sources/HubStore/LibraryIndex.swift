@@ -289,6 +289,8 @@ public nonisolated enum LibraryScan {
         let day = cal.startOfDay(for: date)
         guard day >= today, let targetURL = journalURL(for: day, journal: journal) else { return }
         let weekday = cal.component(.weekday, from: day)
+        // 重複的規劃時段：輪到這天就在檔首的規劃段補一行（見 FileSystemStore.seedingRepeatedPlans）
+        seedRepeatedPlans(on: day, journal: journal, targetURL: targetURL)
 
         // 母本收集（同文字只留一份；journals 含已勾的行——每日進度型任務勾了明天照樣出現）
         var masters: [(raw: String, meta: TodoMeta, key: String)] = []

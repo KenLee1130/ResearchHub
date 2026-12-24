@@ -1,0 +1,184 @@
+#if os(macOS)
+import Foundation
+import HubCore
+import HubStore
+
+/// 月／週檢視的「復原」：每個動作登記自己的反動作。進日檢視就清空（在日記裡改的東西會讓反動作對不上）。
+@Observable
+final class UndoHistory {
+    private var steps: [() -> Void] = []
+    var isEmpty: Bool { steps.isEmpty }
+
+    func record(_ undo: @escaping () -> Void) {
+        steps.append(undo)
+        if steps.count > 50 { steps.removeFirst() }
+    }
+
+    func undo() { steps.popLast()?() }
+    func clear() { steps = [] }
+}
+
+/// 在月曆、週曆上動一段行程：事件、那天日記的那一行、「要排的事」清單三邊一起改。
+///
+/// 自己不存狀態，只握著三個 store。日記怎麼寫由 `editJournal` 決定：
+/// 那天正開在編輯器裡就改編輯器的文字，否則直接寫檔（見 `JournalView.editJournal`）。
+struct PlanBoardActions {
+    let events: EventStore
+    let store: FileSystemStore
+    let items: PlanItemStore
+    let history: UndoHistory
+    let editJournal: (Date, (String) -> String?) -> Void
+
+    // MARK: - 排進去、移動
+
+    /// 清單上的一件事排進行事曆
+    func place(_ row: PlanListRow, start: Date, end: Date) {
+        let before = items.file
+        let item = items.adopt(id: row.id, title: row.title, colorHex: colorHex(of: row))
+        // 標籤（大塊／固定／碎片…）沿用這件事上一段的
+        let event = CalendarEvent(title: item.title, isAllDay: false, start: start, end: end,
+                                  tagID: row.tagID ?? events.tags.first?.id, planID: item.id, planTitle: item.title)
+        add(event)
+        items.consumeRedo(item.id)
+        history.record { remove(event); items.restore(before) }
+    }
+
+    /// 拖到別的時間或別天；重複的行程改的是整個系列的時刻
+    func move(_ occurrence: CalendarEvent, start: Date, end: Date) {
+        guard start != occurrence.start || end != occurrence.end,
+              let old = events.events.first(where: { $0.id == occurrence.id }) else { return }
+        var draft = occurrence
+        draft.start = start
+        draft.end = end
+        let moved = events.applyingSeriesDates(draft)
+        apply(moved, replacing: old)
+        history.record { apply(old, replacing: moved) }
+    }
+
+    private func apply(_ new: CalendarEvent, replacing old: CalendarEvent) {
+        events.update(new)
+        store.syncPlannedLine(from: old, to: new)
+    }
+
+    private func add(_ event: CalendarEvent) {
+        events.add(event)
+        editJournal(event.start) { FileSystemStore.restoringPlannedLine(for: event, in: $0) }
+    }
+
+    private func remove(_ event: CalendarEvent) {
+        events.delete(event)
+        editJournal(event.start) { FileSystemStore.removingPlannedLine(for: event, in: $0) }
+    }
+
+    // MARK: - 收回清單
+
+    /// 可以拖回清單的：還沒到的、過了沒做的。做完的、一般行程的過去紀錄、重複系列不收。
+    func canReturn(_ session: BoardSession) -> Bool {
+        session.event.repeatRule == nil && [.upcoming, .missed].contains(session.style.status)
+    }
+
+    /// 退回左邊的清單。還沒到的整段拿掉；過了沒做的留在原地（執行率要算它），只把這件事標成「要重排」。
+    func returnToList(_ sessions: [BoardSession]) {
+        let sessions = sessions.filter { canReturn($0) }
+        guard !sessions.isEmpty else { return }
+        let before = items.file
+        var removed: [CalendarEvent] = []
+        for session in sessions {
+            let event = session.event
+            let itemID = listItem(for: session).id
+            if session.style.status == .missed {
+                items.markReturned([event.id], itemID: itemID)
+            } else {
+                remove(event)
+                removed.append(event)
+            }
+        }
+        let taken = removed
+        history.record {
+            taken.forEach { add($0) }
+            items.restore(before)
+        }
+    }
+
+    /// 這一段屬於清單上的哪件事；還沒有就加一件
+    private func listItem(for session: BoardSession) -> PlanItem {
+        let event = session.event
+        if let id = event.planID {
+            return items.adopt(id: id, title: session.style.name, colorHex: events.tag(for: event.tagID)?.colorHex)
+        }
+        return items.file.item(matching: event.title) ?? items.add(titles: [event.title])[0]
+    }
+
+    // MARK: - 勾選
+
+    func setDone(_ event: CalendarEvent, _ done: Bool) {
+        editJournal(event.start) { FileSystemStore.settingPlannedEvent(event, done: done, in: $0) }
+        history.record {
+            editJournal(event.start) { FileSystemStore.settingPlannedEvent(event, done: !done, in: $0) }
+        }
+    }
+
+    func setDone(_ todo: TodoLine, _ done: Bool, on day: Date) {
+        editJournal(day) { FileSystemStore.settingTodo(todo, done: done, in: $0) }
+    }
+
+    /// 預覽裡加一件：「16:00-18:00 讀論文」直接排成一段，其他就是一行待辦
+    func addTodo(_ text: String, on day: Date) {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        guard let timed = JournalEventSync.timedLines(in: "- [ ] " + text).first else {
+            store.appendTodoLine(text, on: day)
+            return
+        }
+        let dayStart = Calendar.current.startOfDay(for: day)
+        let item = items.file.item(matching: timed.title)
+        let event = CalendarEvent(title: timed.title, isAllDay: false,
+                                  start: dayStart.addingTimeInterval(Double(timed.startMinutes) * 60),
+                                  end: dayStart.addingTimeInterval(Double(timed.endMinutes) * 60),
+                                  tagID: events.tags.first?.id, planID: item?.id, planTitle: item?.title)
+        add(event)
+        history.record { remove(event) }
+    }
+
+    // MARK: - 清單
+
+    func addItems(_ text: String) {
+        let titles = PlanItemsFile.titles(from: text)
+        guard !titles.isEmpty else { return }
+        let before = items.file
+        items.add(titles: titles)
+        history.record { items.restore(before) }
+    }
+
+    /// 從清單拿掉；`includingUpcoming` 連還沒到的段一起刪
+    func removeItem(_ row: PlanListRow, upcoming: [CalendarEvent]) {
+        let before = items.file
+        items.remove(row.id)
+        upcoming.forEach { remove($0) }
+        history.record {
+            upcoming.forEach { add($0) }
+            items.restore(before)
+        }
+    }
+
+    /// 這件事今天以後、還沒做、不重複的段
+    func upcomingSessions(of row: PlanListRow, now: Date = .now) -> [CalendarEvent] {
+        events.events(inPlan: row.id).filter {
+            $0.repeatRule == nil && $0.start > now && store.dayDigest(on: $0.start).state(of: $0) != .done
+        }
+    }
+
+    func setIcon(_ icon: PlanIcon?, for row: PlanListRow) {
+        let item = items.adopt(id: row.id, title: row.title, colorHex: colorHex(of: row))
+        items.setIcon(icon, itemID: item.id, name: item.title)
+    }
+
+    func color(of row: PlanListRow) -> String {
+        colorHex(of: row) ?? "#8E8E93"
+    }
+
+    private func colorHex(of row: PlanListRow) -> String? {
+        row.colorHex ?? events.tag(for: row.tagID)?.colorHex
+    }
+}
+#endif
