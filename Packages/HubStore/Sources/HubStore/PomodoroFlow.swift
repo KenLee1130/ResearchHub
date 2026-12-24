@@ -313,6 +313,11 @@ public func pomodoroFocusSpans(day: Date, sessions: [PomodoroSession], live: [Po
     return result.sorted { $0.start < $1.start }
 }
 
+/// 這段時間裡有沒有番茄鐘紀錄：重疊滿 5 分鐘才算，上一件事晚幾分鐘收尾不算到這一件。
+public func hasFocus(_ spans: [FocusSpan], from start: Date, to end: Date) -> Bool {
+    spans.reduce(0) { $0 + max(min($1.end, end).timeIntervalSince(max($1.start, start)), 0) } >= 5 * 60
+}
+
 // MARK: - 無限模式接力（Mac ↔ iPhone 共用同一段）
 
 /// `Pomodoro/flow.json`：正在跑的那段無限模式，兩台共用。

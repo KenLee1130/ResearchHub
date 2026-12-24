@@ -135,6 +135,14 @@ final class DayTimelineTests: XCTestCase {
         XCTAssertEqual(layout.date(at: 9999), at(22))
     }
 
+    func testElapsedPartOfABlockFollowsNow() {
+        let layout = make([event("讀書", at(10), at(12))])   // 44 pt／小時
+        let block = layout.blocks[0]
+        XCTAssertEqual(layout.elapsed(of: block, now: at(9)), 0)
+        XCTAssertEqual(layout.elapsed(of: block, now: at(10, 30)), 22, accuracy: 0.001)
+        XCTAssertEqual(layout.elapsed(of: block, now: at(20)), block.height)
+    }
+
     // MARK: - 重疊與空檔
 
     func testOverlappingEventsShareColumns() {

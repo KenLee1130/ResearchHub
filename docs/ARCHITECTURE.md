@@ -351,6 +351,9 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   打開視窗讀日記現在的內容（`editableNotes`），存檔把整份寫回同一行底下（`applyingEventEdit`／`saveEventEdit`），所以不會有第二份；
   日記裡改了折疊內容，對齊時寫回事件的 `notes`（`JournalEventSync.detailChanges`）。日記沒有那一行就不寫；
   「規劃」自動寫的說明不進日記；重複事件只寫打開的那一天，而且「內容」有改才寫。
+- 補（2026-12-24）：還沒打勾的色塊，被斜線蓋到的那一段（`DayTimelineLayout.elapsed`）隨時間變樣，還沒到的維持原色：
+  有番茄鐘（那段時間重疊滿 5 分鐘，或日記那行 `@pomo` 大於 0，見 `SessionStyle.hasFocus`）就變淡，沒有就變虛線。打勾的一律照「做完」畫。
+  月曆圖示同一套。`PlanSessionStatus` 沒變：退回清單、「過了還沒打勾」的統計仍只看時間與打勾。
 - ④ Claude 可以往 `items` 加 `{ "title": "…" }`，使用者自己拖去排；代排的事件帶同一個 `planID` 就會算進時數。
 
 ## 6. 遷移順序

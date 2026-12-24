@@ -133,7 +133,7 @@ struct DayTimelineView: View {
             ForEach(spans, id: \.start) { focusSpot($0, layout: layout, now: now) }
 
             ForEach(layout.blocks) { block in
-                blockView(block, layout: layout, width: blockArea)
+                blockView(block, layout: layout, now: now, width: blockArea)
                     .offset(x: blockLeft, y: block.y)
             }
 
@@ -236,10 +236,11 @@ struct DayTimelineView: View {
         block.start == block.event.start && block.end == block.event.end
     }
 
-    private func blockView(_ block: DayTimelineLayout.Block, layout: DayTimelineLayout, width: CGFloat) -> some View {
+    private func blockView(_ block: DayTimelineLayout.Block, layout: DayTimelineLayout, now: Date, width: CGFloat) -> some View {
         let style = style(block.event)
         let draggable = canDrag(block)
-        return TimelineBlockView(block: block, width: width, style: style, tomatoes: pomodoroCount(for: block))
+        return TimelineBlockView(block: block, width: width, style: style,
+                                 elapsed: layout.elapsed(of: block, now: now), tomatoes: pomodoroCount(for: block))
             .opacity(blockDrag?.id == block.id ? 0.4 : 1)
             .hoverTip(JournalFormat.tip(block.event, status: style.status))
             .onTapGesture { onOpen(block.event) }

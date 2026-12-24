@@ -62,6 +62,7 @@ struct BoardSnapshot {
                     return BoardSession(
                         event: event,
                         style: SessionStyle(event: event, status: own.status(of: event, now: now),
+                                            hasFocus: own.hasLoggedPomodoros(event) || pomodoro.hasFocus(during: event, now: now),
                                             items: items.file, tag: events.tag(for: event.tagID)),
                         isReturned: items.file.returned.contains(event.id))
                 },

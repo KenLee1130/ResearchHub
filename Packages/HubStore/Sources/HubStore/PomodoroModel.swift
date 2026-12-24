@@ -821,6 +821,20 @@ public final class PomodoroModel {
         pomodoroFocusSpans(day: day, sessions: sessions, live: [localLiveState] + remoteLive, now: now)
     }
 
+    /// 這個行程的時間裡有沒有番茄鐘紀錄（跨日的看它碰到的每一天）
+    public func hasFocus(during event: CalendarEvent, now: Date = .now) -> Bool {
+        guard !event.isAllDay, event.start <= now else { return false }
+        let calendar = Calendar.current
+        var spans: [FocusSpan] = []
+        var day = calendar.startOfDay(for: event.start)
+        while day < min(event.end, now) {
+            spans += focusSpans(on: day, now: now)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return HubStore.hasFocus(spans, from: event.start, to: event.end)
+    }
+
     // MARK: - 結束時刻的預約通知（app 不在前景／手機鎖屏時也會響）
 
     private static let endNotificationID = "pomodoro.phaseEnd"

@@ -5908,12 +5908,12 @@
         }
       }
     },
-    "這一週有 %lld 段過了還沒做（虛線），共 %@": {
+    "這一週有 %lld 段過了還沒打勾，共 %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld blocks this week passed without being done (dashed), %2$@ in total"
+            "value": "%1$lld blocks this week passed without being checked off, %2$@ in total"
           }
         }
       }
@@ -6008,12 +6008,12 @@
         }
       }
     },
-    "，過了沒做": {
+    "，過了還沒打勾": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": ", passed without being done"
+            "value": ", passed without being checked off"
           }
         }
       }
