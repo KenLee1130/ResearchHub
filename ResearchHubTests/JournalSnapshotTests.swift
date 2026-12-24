@@ -38,10 +38,10 @@ final class JournalSnapshotTests: XCTestCase {
         }
     }
 
-    /// 過去的日子整條軸都有藤、只在專注的時候結果；還沒到的日子只有直線
+    /// 過去的日子整條軸都有藤、只在專注的時候結果；半夜有專注的那天多顯示 0–2 點；還沒到的日子只有直線
     func testOtherDays() throws {
         let sample = try Sample(calendar: calendar)
-        for (name, offset) in [("day-past", -3), ("day-future", 1)] {
+        for (name, offset) in [("day-past", -3), ("day-late-night", -1), ("day-future", 1)] {
             let day = calendar.date(byAdding: .day, value: offset, to: sample.today)!
             try snapshot(timeline(day, sample), name, dark: true, size: daySize)
         }
@@ -238,7 +238,7 @@ final class JournalSnapshotTests: XCTestCase {
             }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            let sessions = [focus(-3, 9, 0, 25), focus(-3, 9, 30, 25), focus(-2, 14, 0, 50), focus(-1, 9, 0, 320), focus(0, 9, 5, 25),
+            let sessions = [focus(-3, 9, 0, 25), focus(-3, 9, 30, 25), focus(-2, 14, 0, 50), focus(-1, 0, 10, 100), focus(-1, 9, 0, 320), focus(0, 9, 5, 25),
                             focus(0, 9, 35, 25), focus(0, 10, 5, 40), focus(0, 13, 0, 110)]
             let url = root.appendingPathComponent("Pomodoro/pomodoro.json")
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
