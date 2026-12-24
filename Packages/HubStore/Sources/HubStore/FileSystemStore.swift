@@ -627,7 +627,7 @@ public final class FileSystemStore {
 
     /// `scheduleTodo` 的純文字版（可測）：回傳改好的整份內容，找不到那一行回 nil。
     /// 先看 `todo.lineIndex` 那一行是不是它（編輯器的行號通常準），不是就用文字找。
-    public static func schedulingTodo(_ todo: TodoLine, as event: CalendarEvent, in content: String) -> String? {
+    public nonisolated static func schedulingTodo(_ todo: TodoLine, as event: CalendarEvent, in content: String) -> String? {
         var lines = content.components(separatedBy: "\n")
         func matches(_ line: String) -> Bool {
             guard let body = todoBody(of: line.trimmingCharacters(in: .whitespaces)),
