@@ -284,12 +284,9 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   低於 24 才改捲動；重疊的事件同一群內貪婪排欄；夠長（≥ 60 分）的空檔列出來；`date(at:)` 把拖放的
   y 換成對齊 15 分鐘的時刻。`FileSystemStore.schedulingTodo` 是寫回日記的純文字版。
   測試在 `ResearchHubTests/DayTimelineTests.swift`。
-- ③ `Views/DayTimelineView.swift`：`JournalView` 的第三欄（月曆｜時間軸｜日記），
-  **跟月曆共用 `journal.showCalendar` 開關**，任一欄拖到底兩欄一起收。
-  跟 `MacMonthGrid` 一樣隨欄寬連續變化：≥ 200 標題＋時間＋蕃茄格＋空檔＋「還沒排時段」清單；
-  72–200 只留標題；≤ 72 只剩色塊與現在線。拖放用 SwiftUI `onDrag`／`onDrop`，
+- ③ `Views/DayTimelineView.swift`：日檢視的左半邊（見 5.7）。拖放用 SwiftUI `onDrag`／`onDrop`，
   在同一欄裡完成（從 WKWebView 的區塊編輯器拖出來要另外接 bridge，先不做）。
-  預設範圍在設定「一般」頁（`timeline.startHour`／`timeline.endHour`）。
+  預設範圍在設定「一般」頁（`timeline.startHour`／`timeline.endHour`），週檢視共用。
 - ④ Claude 代排的事件（`events.json`）會直接出現在軸上，不需額外動作。
 
 ### 5.5 日記 → 行事曆（2026-11-18）
@@ -329,8 +326,37 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   五個場景：散步、lofi 讀書、雨夜窗、營火、午睡的貓；隨機、點一下換下一個、工具列可固定或關掉）。
   「離開畫面」由 `MobileRootView` 判斷：分頁不是蕃茄鐘或 scenePhase 不是 active。
   Spotify：`Services/SpotifyService.swift`（PKCE、refresh token 存鑰匙圈、使用者自己的 Client ID），
-  無限模式總結與一般完成小卡顯示那段的歌並寫回紀錄。Mac `DayTimelineView` 在軸左側畫紅線（任一台裝置）。
+  無限模式總結與一般完成小卡顯示那段的歌並寫回紀錄。Mac `DayTimelineView` 在軸左側長番茄藤（任一台裝置，見 5.7）。
 - ④ Claude 可用 `tracks`／`awaySpans` 做分析（例：非工作時間佔比、哪種音樂時段完成度高）。
+
+### 5.7 日記的月／週／日檢視（2026-12-23）
+
+痛點：一件事要排好幾天、或排一整週時，得一段一段開視窗填；月曆又看不出那天有什麼。
+
+- ① 新契約 `.hub/plan-items.json`（`PlanItemsFile`）：只存「要排的事」清單本身——名稱、顏色、圖示、要重排幾段。
+  排出去的段就是 `events.json` 的事件，`planID` ＝ 清單上那件事的 `id`；**時數一律從事件加總**，不先估、不另存。
+  過了沒做的段退回清單時事件留著（週檢討的執行率要算它），只把 id 記進 `returned`。
+- ② HubCore 純計算（測試 `JournalBoardLayoutTests`）：`DayTimelineLayout.Block.pieces`（只在重疊的時間變窄）、
+  `.week(…)`（七天共用一組小時刻度）、`TimelineBlockShape`（色塊外框與字怎麼排）、`TomatoVine`（番茄藤：每專注
+  25 分鐘一顆，長相由開始時刻決定，之後只會往下長、不會重排）、`PlanIcon`（自己挑的 → 名稱關鍵字 → 第一個字）、`PlanListRow`。
+  HubStore（測試 `JournalBoardStoreTests`）：`PlanItemStore`、`JournalDayDigest`（一天日記 → 每段做了沒、還有哪些待辦；
+  同名的段用時刻分辨）、`PlannedLineEditing`（打勾、收回時日記那一行怎麼改，都是舊文字 → 新文字）。
+- ③ `Views/Journal/`：`PlanBoardView`（月、週共用：清單＋板子、拖曳、預覽、復原）、`MonthBoardView`、`WeekBoardView`、
+  `DayPreviewCard`、`PlanItemListView`、`WeekStripView`。月／週的資料先算成 `BoardSnapshot`，資料變了才重算，拖曳時不讀檔。
+  動作都在 `PlanBoardActions`：事件、日記、清單三邊一起改，並登記復原。
+  `JournalView` 管切換：`show(_:day:)` 是唯一入口（離開日檢視先對齊、存檔；進日檢視先播種）。日記只在日檢視開在編輯器裡，
+  所以改日記走 `editJournal`：開著就換編輯器的文字，否則 `FileSystemStore.rewriteJournal` 寫檔。
+  顏色與圓角集中在 `Theme.swift` 的 `JournalPalette`。
+- 補（2026-12-24）：日記裡打的待辦也列在「要排的事」（`PlanListRow.Origin.journal`）。**每次從日記與事件算出來，不寫進 `plan-items.json`**，
+  所以日記改名、改時間、打勾、刪掉，清單就跟著變。沒有 `planID` 的事件照標題歸：跟清單上的事同名就算進那件事，不另列一行。
+  列的範圍是今天到畫面上最後一天、還沒做完的；重複的行程、`@every`、縮排的子項、日記沒有那一行的行程不列。
+  把還沒排的待辦拖進行事曆是**搬那一行**（`schedulingTodo(titled:)`／`takingTodo`），不多寫一行。
+  「從清單拿掉」記在 `hidden`：時段記事件 id、沒排的記標題算出來的 `journalID`。
+- 補（2026-12-24）：行程視窗的「內容」＝日記那一行底下縮排的折疊內容（`PlannedLineDetails.swift`，測試 `PlannedLineDetailsTests`）。
+  打開視窗讀日記現在的內容（`editableNotes`），存檔把整份寫回同一行底下（`applyingEventEdit`／`saveEventEdit`），所以不會有第二份；
+  日記裡改了折疊內容，對齊時寫回事件的 `notes`（`JournalEventSync.detailChanges`）。日記沒有那一行就不寫；
+  「規劃」自動寫的說明不進日記；重複事件只寫打開的那一天，而且「內容」有改才寫。
+- ④ Claude 可以往 `items` 加 `{ "title": "…" }`，使用者自己拖去排；代排的事件帶同一個 `planID` 就會算進時數。
 
 ## 6. 遷移順序
 
