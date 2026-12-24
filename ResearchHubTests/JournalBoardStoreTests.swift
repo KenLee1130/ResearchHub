@@ -69,9 +69,9 @@ final class JournalBoardStoreTests: XCTestCase {
         let store = makeItems(try TestFixtures.makeTempDir())
         let id = UUID()
         store.adopt(id: id, title: "期中考", colorHex: nil)
-        store.remove(id)
+        store.remove(id, title: "期中考")
         XCTAssertNil(store.file.item(id))
-        XCTAssertEqual(store.file.hidden, [id])
+        XCTAssertEqual(store.file.hidden, [id, PlanListRow.journalID("期中考")], "日記裡同名的待辦也一起")
         store.adopt(id: id, title: "期中考", colorHex: nil)
         XCTAssertTrue(store.file.hidden.isEmpty)
     }

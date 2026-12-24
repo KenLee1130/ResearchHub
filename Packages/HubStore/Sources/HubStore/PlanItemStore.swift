@@ -134,7 +134,7 @@ public final class PlanItemStore {
         if let item = file.item(id) { return item }
         let item = PlanItem(id: id, title: title, colorHex: colorHex ?? Self.nextColor(file))
         edit { file in
-            file.hidden.removeAll { $0 == id }
+            file.hidden.removeAll { $0 == id || $0 == PlanListRow.journalID(title) }
             if file.item(id) == nil { file.items.append(item) }
         }
         return item
