@@ -119,6 +119,18 @@ final class JournalBoardStoreTests: XCTestCase {
         XCTAssertEqual(stretches([(at(10), at(10, 40)), (at(11), at(11, 30))], now: at(11, 30)).count, 2, "休息 20 分鐘就分兩段")
     }
 
+    @MainActor
+    func testUncheckedPastSessionIsDashedEvenWithFocus() {
+        let morning = event("proposal", at(9), at(11))
+        let focus = [DateInterval(start: at(9), end: at(10))]
+        func style(_ status: PlanSessionStatus) -> SessionStyle {
+            SessionStyle(event: morning, status: status, focus: focus, items: PlanItemsFile(), tag: nil)
+        }
+        XCTAssertEqual(style(.upcoming).focus, focus, "還在進行：跑過的那段變淡")
+        XCTAssertTrue(style(.missed).tileIsDashed)
+        XCTAssertEqual(style(.missed).focus, [])
+    }
+
     func testFocusStretchesIgnoreShortEdges() {
         XCTAssertEqual(stretches([(at(10, 3), at(10, 50))], now: at(11)), [DateInterval(start: at(10), end: at(11))],
                        "晚 3 分鐘開始、剛停 10 分鐘都不切開")
