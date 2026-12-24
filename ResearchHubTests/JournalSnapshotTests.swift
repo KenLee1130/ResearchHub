@@ -91,7 +91,8 @@ final class JournalSnapshotTests: XCTestCase {
         let digest = sample.store.dayDigest(on: day)
         return DayTimelineView(
             day: day, events: sample.events.events(on: day), todoLines: LibraryIndex.parse(sample.journal(day)),
-            style: { SessionStyle(event: $0, status: digest.status(of: $0, now: .now), items: sample.items.file, tag: nil) },
+            style: { SessionStyle(event: $0, status: digest.status(of: $0, now: .now),
+                                   focus: SessionStyle.focus(of: $0, digest: digest, pomodoro: sample.pomodoro, now: .now), items: sample.items.file, tag: nil) },
             onOpen: { _ in }, onSchedule: { _, _ in }, onRetime: { _, _, _ in })
             .environment(sample.pomodoro)
     }

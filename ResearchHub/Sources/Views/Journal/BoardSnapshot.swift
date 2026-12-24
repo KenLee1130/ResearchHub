@@ -62,6 +62,7 @@ struct BoardSnapshot {
                     return BoardSession(
                         event: event,
                         style: SessionStyle(event: event, status: own.status(of: event, now: now),
+                                            focus: SessionStyle.focus(of: event, digest: own, pomodoro: pomodoro, now: now),
                                             items: items.file, tag: events.tag(for: event.tagID)),
                         isReturned: items.file.returned.contains(event.id))
                 },

@@ -36,6 +36,8 @@ struct TimelineBlockView: View {
     /// 這一天那一欄的寬
     let width: CGFloat
     let style: SessionStyle
+    /// 已經過去的部分；做完的整塊變淡，不看它
+    let elapsed: [DayTimelineLayout.ElapsedPart]
     /// 接在時間後面的番茄數，如「1/5」（只有日檢視有）
     var tomatoes: String?
     @State private var hovering = false
@@ -44,7 +46,9 @@ struct TimelineBlockView: View {
         let outline = TimelineBlockOutline(pieces: block.pieces)
         ZStack(alignment: .topLeading) {
             outline.fill(style.fill(hovering: hovering))
-            if style.status == .missed { outline.stroke(style.color, style: SessionStyle.missedStroke) }
+            if style.status != .done {
+                ForEach(elapsed, id: \.top) { elapsedPart($0, outline: outline) }
+            }
             text
         }
         .frame(width: width, height: max(block.height, 4), alignment: .topLeading)
@@ -53,6 +57,17 @@ struct TimelineBlockView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: JournalFormat.tip(block.event, status: style.status)))
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// 已經過去的一段：有番茄鐘變淡，沒有變虛線框
+    private func elapsedPart(_ part: DayTimelineLayout.ElapsedPart, outline: TimelineBlockOutline) -> some View {
+        ZStack {
+            outline.fill(style.elapsedFill(hasFocus: part.hasFocus, hovering: hovering))
+            if !part.hasFocus { outline.stroke(style.color, style: SessionStyle.dashedStroke) }
+        }
+        .mask(alignment: .top) {
+            Rectangle().frame(height: part.bottom - part.top).offset(y: part.top)
+        }
     }
 
     // MARK: - 字

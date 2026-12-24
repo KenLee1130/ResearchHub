@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// 時間軸收起沒事的深夜的地方：蓋掉斜線，畫一條波浪線。日、週檢視共用。
+/// 時間軸收起沒事的深夜的地方：蓋掉網子，畫一條波浪線。日、週檢視共用。
 struct AxisFold: View {
     let height: CGFloat
 

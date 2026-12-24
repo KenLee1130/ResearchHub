@@ -4,7 +4,7 @@ import HubCore
 import HubStore
 import UniformTypeIdentifiers
 
-/// 日檢視左半邊的時間軸：小時數字、番茄藤、當天的色塊；過去的時間鋪斜線，藍色細線是現在。
+/// 日檢視左半邊的時間軸：小時數字、番茄藤、當天的色塊；底是交叉斜線的網子，經過的時間變綠。
 /// 日記裡還沒排時段的待辦列在最上面，拖到軸上就排成事件（並把日記那一行搬進檔首規劃段）。
 ///
 /// 範圍與座標全交給 `DayTimelineLayout`（HubCore，可測），色塊的樣子跟週檢視共用 `TimelineBlockView`。
@@ -52,7 +52,7 @@ struct DayTimelineView: View {
 
     /// 小時數字＋藤的寬度，與藤攀的那條直線在哪
     private static let gutter: CGFloat = 66
-    /// 小時數字的寬度；格線與斜線從這裡往右畫
+    /// 小時數字的寬度；格線與網子從這裡往右畫
     private static let hourWidth: CGFloat = 28
     private static let poleX: CGFloat = 45
 
@@ -67,7 +67,7 @@ struct DayTimelineView: View {
     private var unscheduled: [TodoLine] { unscheduledRows.map(\.todo) }
 
     var body: some View {
-        // 每分鐘重繪：斜線、空檔、正在長的藤都跟著走
+        // 每分鐘重繪：網子、空檔、正在長的藤都跟著走
         TimelineView(.periodic(from: .now, by: 60)) { context in
             VStack(spacing: 0) {
                 if !unscheduled.isEmpty {
@@ -117,9 +117,8 @@ struct DayTimelineView: View {
         let blockArea = max(width - blockLeft - 6, 10)
 
         return ZStack(alignment: .topLeading) {
-            DiagonalHatch()
-                .clipShape(PastRegion(columns: 1, fullColumns: isPast ? 1 : 0,
-                                      todayHeight: isToday ? CGFloat(layout.y(for: now)) : nil))
+            Trellis(past: PastRegion(columns: 1, fullColumns: isPast ? 1 : 0,
+                                     todayHeight: isToday ? CGFloat(layout.y(for: now)) : nil))
                 .padding(.leading, Self.hourWidth)
             ForEach(layout.folds, id: \.self) { y in
                 AxisFold(height: layout.foldHeight).padding(.leading, Self.hourWidth).offset(y: y)
@@ -133,7 +132,7 @@ struct DayTimelineView: View {
             ForEach(spans, id: \.start) { focusSpot($0, layout: layout, now: now) }
 
             ForEach(layout.blocks) { block in
-                blockView(block, layout: layout, width: blockArea)
+                blockView(block, layout: layout, now: now, width: blockArea)
                     .offset(x: blockLeft, y: block.y)
             }
 
@@ -236,10 +235,11 @@ struct DayTimelineView: View {
         block.start == block.event.start && block.end == block.event.end
     }
 
-    private func blockView(_ block: DayTimelineLayout.Block, layout: DayTimelineLayout, width: CGFloat) -> some View {
+    private func blockView(_ block: DayTimelineLayout.Block, layout: DayTimelineLayout, now: Date, width: CGFloat) -> some View {
         let style = style(block.event)
         let draggable = canDrag(block)
-        return TimelineBlockView(block: block, width: width, style: style, tomatoes: pomodoroCount(for: block))
+        return TimelineBlockView(block: block, width: width, style: style,
+                                 elapsed: layout.elapsedParts(of: block, focus: style.focus, now: now), tomatoes: pomodoroCount(for: block))
             .opacity(blockDrag?.id == block.id ? 0.4 : 1)
             .hoverTip(JournalFormat.tip(block.event, status: style.status))
             .onTapGesture { onOpen(block.event) }

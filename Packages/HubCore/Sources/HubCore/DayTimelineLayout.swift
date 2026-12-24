@@ -41,6 +41,14 @@ public struct DayTimelineLayout: Equatable, Sendable {
         }
     }
 
+    /// 色塊裡已經過去的一段。`top`／`bottom` 從色塊自己的頂端量起。
+    public struct ElapsedPart: Equatable, Sendable {
+        public let top: Double
+        public let bottom: Double
+        /// 這段時間有番茄鐘
+        public let hasFocus: Bool
+    }
+
     /// 兩塊之間（或範圍兩端）的空檔，只列夠長的。
     public struct Gap: Equatable, Sendable {
         public let start: Date
@@ -302,6 +310,24 @@ public struct DayTimelineLayout: Equatable, Sendable {
     /// 某個時刻在軸上的位置（收起來的時刻落在摺處頂端，超出範圍就夾在兩端）。
     public func y(for date: Date) -> Double {
         Self.position(of: date.timeIntervalSince(day) / 3600, in: segments, pointsPerHour: pointsPerHour)
+    }
+
+    /// 色塊已經過去的部分，照有沒有番茄鐘切成一段一段；還沒到的不列。`focus` 由早到晚、不重疊。
+    public func elapsedParts(of block: Block, focus: [DateInterval], now: Date) -> [ElapsedPart] {
+        let limit = min(now, block.end)
+        var parts: [ElapsedPart] = []
+        var cursor = block.start
+        func add(until end: Date, hasFocus: Bool) {
+            guard end > cursor else { return }
+            parts.append(ElapsedPart(top: y(for: cursor) - block.y, bottom: y(for: end) - block.y, hasFocus: hasFocus))
+            cursor = end
+        }
+        for stretch in focus {
+            add(until: min(stretch.start, limit), hasFocus: false)
+            add(until: min(stretch.end, limit), hasFocus: true)
+        }
+        add(until: limit, hasFocus: false)
+        return parts
     }
 
     /// 軸上這個位置屬於哪一段；落在摺處就給比較近的那段。

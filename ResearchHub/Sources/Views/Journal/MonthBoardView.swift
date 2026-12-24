@@ -44,7 +44,7 @@ struct MonthBoardView: View {
                             }
                         }
                     }
-                    .background { DiagonalHatch() }   // 過去的格子是透明的，露出底下這一整張斜線
+                    .background { Trellis() }   // 過去的格子是透明的，露出底下這一整張綠網子
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PlanBoardView.space)) } action: {
                         geometry.content = $0
                     }
@@ -116,7 +116,7 @@ struct MonthBoardView: View {
             .foregroundStyle(isToday ? Color.white : Color.primary)
             .padding(.horizontal, 5)
             .frame(minWidth: 24, minHeight: 22)
-            // 底下可能是斜線：墊一塊底色，數字才清楚
+            // 底下可能是網子：墊一塊底色，數字才清楚
             .background(isToday ? Color.accentColor : JournalPalette.grid.opacity(0.8), in: Capsule())
     }
 
