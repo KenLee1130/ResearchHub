@@ -131,6 +131,19 @@ final class JournalBoardLayoutTests: XCTestCase {
         XCTAssertTrue(shape.trusses.isEmpty)
     }
 
+    /// 葉子不碰到左邊的小時數字、右邊的色塊
+    func testLeavesStayInTheirColumn() {
+        for day in 0..<30 {
+            let start = calendar.date(byAdding: .day, value: day, to: at(0))!
+            let shape = TomatoVine.grow(day: start, until: start.addingTimeInterval(86400), isGrowing: false, plants: [],
+                                        pointsPerMinute: 1, calendar: calendar)
+            for leaf in shape.leaves {
+                XCTAssertGreaterThan(leaf.size, 0)
+                XCTAssertLessThanOrEqual((leaf.pointsRight ? leaf.x : -leaf.x) + 1.6 + leaf.size, TomatoVine.maxReach + 0.001)
+            }
+        }
+    }
+
     func testFruitsHangOnlyWhereThereIsFocus() {
         let plants = TomatoVine.plants(from: [stretch(at(9), at(9, 50)), stretch(at(14), at(14, 25))])
         let shape = vine(plants, until: at(18))

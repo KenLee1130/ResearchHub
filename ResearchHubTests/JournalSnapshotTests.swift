@@ -3,7 +3,9 @@
 // 圖存在測試的暫存資料夾，路徑印在測試紀錄裡（SNAPSHOT 開頭）。
 import XCTest
 import SwiftUI
+import WebKit
 @testable import ResearchHub
+@testable import HubEditor
 @testable import HubCore
 @testable import HubStore
 
@@ -31,17 +33,67 @@ final class JournalSnapshotTests: XCTestCase {
 
     func testDay() throws {
         let sample = try Sample(calendar: calendar)
-        let day = sample.today
+        for dark in [true, false] {
+            try snapshot(timeline(sample.today, sample), dark ? "day" : "day-light", dark: dark, size: daySize)
+        }
+    }
+
+    /// 過去的日子整條軸都有藤、只在專注的時候結果；還沒到的日子只有直線
+    func testOtherDays() throws {
+        let sample = try Sample(calendar: calendar)
+        for (name, offset) in [("day-past", -3), ("day-future", 1)] {
+            let day = calendar.date(byAdding: .day, value: offset, to: sample.today)!
+            try snapshot(timeline(day, sample), name, dark: true, size: daySize)
+        }
+    }
+
+    /// 月曆格子底部的番茄：沒滿的顏色與大小、一排七顆、太多顆改寫 ×N
+    func testTomatoRows() throws {
+        for dark in [true, false] {
+            let rows = VStack(alignment: .leading, spacing: 8) {
+                ForEach([3, 8, 13, 19, 25, 60, 175, 240, 400], id: \.self) { minutes in
+                    TomatoRow(minutes: minutes).frame(width: 116, alignment: .leading)
+                }
+            }
+            try snapshot(rows, dark ? "tomatoes" : "tomatoes-light", dark: dark, size: CGSize(width: 140, height: 230))
+        }
+    }
+
+    /// 編輯器待辦徽章裡的番茄：用 app 自己的編輯器畫
+    func testEditorBadge() async throws {
+        for dark in [true, false] {
+            let host = BlockEditorHost()
+            let size = CGSize(width: 520, height: 170)
+            let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -4000, y: -4000), size: size),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.backgroundColor = NSColor(JournalPalette.grid)
+            window.contentView = host.webView
+            window.orderBack(nil)
+            defer { window.close() }
+            for _ in 0..<100 where !host.isReady { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertTrue(host.isReady, host.loadError ?? "編輯器沒有載入")
+            let markdown = "- [ ] 讀 CFT 第 5 章 @est(2h) @pomo(1)\\n- [ ] 準備講稿 @est(1h) @pomo(3)\\n- [ ] 改作業 @est(3h) @due(12/31)"
+            _ = try await host.webView.evaluateJavaScript("window.setMarkdown(\"\(markdown)\"); true")
+            try await Task.sleep(for: .milliseconds(600))
+            let icons = try await host.webView.evaluateJavaScript("document.querySelectorAll('.tomato-icon svg').length")
+            XCTAssertEqual(icons as? Int, 3)
+            let image = try await host.webView.takeSnapshot(configuration: nil)
+            let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+            try save(bitmap, dark ? "badge" : "badge-light")
+        }
+    }
+
+    private let daySize = CGSize(width: 420, height: 860)
+
+    private func timeline(_ day: Date, _ sample: Sample) -> some View {
         let digest = sample.store.dayDigest(on: day)
-        let todos = LibraryIndex.parse(sample.journal(day))
-        let timeline = DayTimelineView(
-            day: day, events: sample.events.events(on: day), todoLines: todos,
+        return DayTimelineView(
+            day: day, events: sample.events.events(on: day), todoLines: LibraryIndex.parse(sample.journal(day)),
             style: { SessionStyle(event: $0, status: digest.status(of: $0, now: .now), items: sample.items.file, tag: nil) },
             onOpen: { _ in }, onSchedule: { _, _ in }, onRetime: { _, _, _ in })
-        for dark in [true, false] {
-            try snapshot(timeline.environment(sample.pomodoro), dark ? "day" : "day-light", dark: dark,
-                         size: CGSize(width: 420, height: 860))
-        }
+            .environment(sample.pomodoro)
     }
 
     /// 正在長的藤：專注 3、12、40、65 分鐘，藍線是「現在」
@@ -100,6 +152,10 @@ final class JournalSnapshotTests: XCTestCase {
         RunLoop.main.run(until: .now + 1)
         let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: image)
+        try save(image, name)
+    }
+
+    private func save(_ image: NSBitmapImageRep, _ name: String) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("journal-snapshots", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(name + ".png")

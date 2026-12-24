@@ -140,6 +140,9 @@ public enum TomatoVine {
         return points
     }
 
+    /// 葉尖離直線最遠幾點：再長就會碰到左邊的小時數字、右邊的色塊
+    static let maxReach = 20.0
+
     /// 葉：每片大約轉 137 度，所以正面看有長有短；越靠近尾端越小。
     private static func growLeaves(seed: UInt32, height: Double, stemX: (Double) -> Double) -> [Leaf] {
         var leaves: [Leaf] = []
@@ -151,8 +154,10 @@ public enum TomatoVine {
             let facing = cos(angle)
             let taper = 0.3 + 0.7 * clamp((height - y) / 38)
             let foreshortening = 0.75 + 0.45 * min(max(abs(facing), 0.35), 0.95)
-            leaves.append(Leaf(x: stemX(y), y: y, pointsRight: facing >= 0,
-                               size: (10 + 7 * r(0)) * taper * foreshortening,
+            let x = stemX(y)
+            let room = maxReach - 1.6 - (facing >= 0 ? x : -x)   // 1.6：葉柄離莖的距離
+            leaves.append(Leaf(x: x, y: y, pointsRight: facing >= 0,
+                               size: min((10 + 7 * r(0)) * taper * foreshortening, room),
                                turn: 3 + 38 * r(1),
                                kind: Leaf.Kind(rawValue: Int(random(seed &+ UInt32(i * 31), 1) * 3)) ?? .blade))
             y += 7 + 13 * pow(r(2), 1.4)

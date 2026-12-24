@@ -2,22 +2,6 @@
 import SwiftUI
 import HubCore
 
-/// 圖騰番茄：蒂頭是兩個捲鉤，果身刻一個漩渦（Assets.xcassets/Tomato，鏤空的地方透出底色）。
-/// 日記裡的 🍅 都用這顆；編輯器的徽章在 editor.html 有同一份圖（tomatoIcon）。
-struct TomatoMark: View {
-    var size: CGFloat = 15
-    var color = JournalPalette.ripeness(1)
-
-    var body: some View {
-        ZStack {
-            Image("Tomato/body").resizable().foregroundStyle(color)
-            Image("Tomato/calyx").resizable().foregroundStyle(JournalPalette.leaf)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
 /// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的比較小、還沒全紅。
 /// 格子放不下就稍微疊在一起；疊到數不出來就畫一顆、旁邊寫幾顆。
 struct TomatoRow: View {
@@ -43,7 +27,7 @@ struct TomatoRow: View {
             ForEach(0..<count, id: \.self) { i in
                 let ripeness = min(max(tomatoes - Double(i) + 0.05, 0.3), 1)
                 TomatoMark(size: Self.size * (ripeness >= 1 ? 1 : 0.66 + 0.24 * ripeness),
-                           color: JournalPalette.ripeness(ripeness))
+                           color: JournalPalette.ripeness(ripeness), isOutlined: true)
                     .frame(width: Self.size)
             }
         }
