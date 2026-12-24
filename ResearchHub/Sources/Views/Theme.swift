@@ -131,7 +131,7 @@ enum JournalPalette {
     static let line = Color(light: 0xE2DEEF, dark: 0x2A2A31)
     /// 時間軸底下的交叉斜線：還沒到的、已經過去的
     static let trellis = Color(light: 0x1B1726, dark: 0xFFFFFF, lightOpacity: 0.10, darkOpacity: 0.13)
-    static let trellisPast = Color(light: 0x14524C, dark: 0x4FB3A5, lightOpacity: 0.45, darkOpacity: 0.55)
+    static let trellisPast = Color(light: 0x2A9485, dark: 0x4FB3A5, lightOpacity: 0.55, darkOpacity: 0.55)
     /// 番茄藤與它攀的直線：logo 的綠
     static let vine = Color(hex: 0x14524C)
     /// 過了沒做的提醒

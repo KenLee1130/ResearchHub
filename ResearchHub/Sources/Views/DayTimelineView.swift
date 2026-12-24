@@ -189,6 +189,7 @@ struct DayTimelineView: View {
                     Text(L("空檔 \(JournalFormat.hours(minutes))"))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
+                        .background(JournalPalette.grid.opacity(0.8))   // 網子不要穿過字
                         .offset(x: Self.gutter + 6, y: (layout.y(for: from) + layout.y(for: gap.end)) / 2 - 7)
                 }
             }
