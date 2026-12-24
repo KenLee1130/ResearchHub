@@ -223,7 +223,7 @@ final class JournalSnapshotTests: XCTestCase {
             place(list[0], -3, 9, 3, done: true); place(list[0], -2, 10, 2); place(list[0], 0, 9, 2, done: true)
             place(list[0], 0, 20, 2); place(list[0], 1, 9, 3); place(list[0], 2, 14, 4)
             place(list[1], -2, 14, 2, done: true); place(list[1], 0, 10, 3); place(list[1], 1, 10, 1); place(list[1], 3, 9, 1.5)
-            place(list[2], -3, 14, 3) // 沒打勾，中途才開始專注
+            place(list[2], -3, 14, 3) // 沒打勾、中途才開始專注：過了仍整塊虛線框
             place(list[2], 0, 10.5, 1); place(list[2], 1, 10.5, 4); place(list[2], 6, 15, 2)
             place(list[3], -1, 18, 1, done: true); place(list[3], 1, 18, 0.5)
             events.add(CalendarEvent(title: "家教", isAllDay: false, start: at(-1, 13), end: at(-1, 15)))
