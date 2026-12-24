@@ -10,7 +10,7 @@ struct SessionStyle: Equatable {
     /// 圖示對應的名稱（清單上那件事，或行程標題）
     let name: String
     let status: PlanSessionStatus
-    /// 到現在為止有番茄鐘的時段，由早到晚
+    /// 色塊裡要變淡的時段（到現在為止有番茄鐘的），由早到晚。過了還沒打勾的一律空的：整塊虛線框。
     let focus: [DateInterval]
 
     init(event: CalendarEvent, status: PlanSessionStatus, focus: [DateInterval], items: PlanItemsFile, tag: EventTag?) {
@@ -18,7 +18,7 @@ struct SessionStyle: Equatable {
         icon = items.icon(for: event)
         name = items.name(of: event)
         self.status = status
-        self.focus = focus
+        self.focus = status == .missed ? [] : focus
     }
 
     /// 到現在為止有番茄鐘的時段。只在日記那一行按 ＋ 記了番茄、沒有實際紀錄的，不知道是哪一段，整段都算。
