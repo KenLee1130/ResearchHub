@@ -118,6 +118,32 @@ final class JournalBoardLayoutTests: XCTestCase {
 
     private func fruits(_ shape: TomatoVine.Shape) -> [TomatoVine.Fruit] { shape.trusses.flatMap(\.fruits) }
 
+    /// 當天的藤，爬到最後一段專注結束的時候（或指定的 `until`）
+    private func vine(_ plants: [TomatoVine.Plant], until: Date? = nil) -> TomatoVine.Shape {
+        TomatoVine.grow(day: at(0), until: until ?? plants.last?.end ?? at(0), isGrowing: true, plants: plants,
+                        pointsPerMinute: 0.7, calendar: calendar)
+    }
+
+    func testVineClimbsToNowWithoutFocusButBearsNoFruit() {
+        let shape = vine([], until: at(10, 30))
+        XCTAssertEqual(shape.stem.last?.y ?? 0, 630 * 0.7, accuracy: 1)
+        XCTAssertFalse(shape.leaves.isEmpty)
+        XCTAssertTrue(shape.trusses.isEmpty)
+    }
+
+    func testFruitsHangOnlyWhereThereIsFocus() {
+        let plants = TomatoVine.plants(from: [stretch(at(9), at(9, 50)), stretch(at(14), at(14, 25))])
+        let shape = vine(plants, until: at(18))
+        let hours = fruits(shape).map { $0.y / 0.7 / 60 }
+        XCTAssertEqual(hours.count, 3)
+        for hour in hours { XCTAssertTrue((9...9.84).contains(hour) || (14...14.42).contains(hour), "\(hour) 點") }
+        XCTAssertEqual(shape.height, 18 * 60 * 0.7, accuracy: 0.001)
+    }
+
+    func testVineKeepsItsShapeAsTheDayGoesOn() {
+        XCTAssertEqual(vine([], until: at(9)).stem, Array(vine([], until: at(15)).stem.prefix(vine([], until: at(9)).stem.count)))
+    }
+
     func testShortRestKeepsOnePlantAndLongRestStartsAnother() {
         XCTAssertEqual(TomatoVine.plants(from: [stretch(at(9), at(9, 25)), stretch(at(9, 35), at(10))]).count, 1)
         XCTAssertEqual(TomatoVine.plants(from: [stretch(at(9), at(9, 25)), stretch(at(10), at(10, 25))]).count, 2)
@@ -125,14 +151,14 @@ final class JournalBoardLayoutTests: XCTestCase {
 
     func testOneRedFruitPer25Minutes() {
         let plants = TomatoVine.plants(from: [stretch(at(9), at(10, 40))])
-        let shape = TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+        let shape = vine(plants)
         XCTAssertEqual(fruits(shape).filter { $0.ripeness >= 1 }.count, 4, "100 分鐘 = 4 顆")
     }
 
     func testGrowingDoesNotRearrangeWhatIsAlreadyThere() {
         func grown(_ minute: Int) -> TomatoVine.Shape {
             let plants = TomatoVine.plants(from: [stretch(at(9), at(9).addingTimeInterval(Double(minute) * 60), live: true)])
-            return TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+            return vine(plants)
         }
         let before = fruits(grown(60)).filter { $0.ripeness >= 1 }, after = fruits(grown(90)).filter { $0.ripeness >= 1 }
         XCTAssertEqual(before.count, 2)
@@ -144,7 +170,7 @@ final class JournalBoardLayoutTests: XCTestCase {
         for hour in 0..<20 {
             for minute in stride(from: 8, through: 180, by: 4) {
                 let plants = TomatoVine.plants(from: [stretch(at(hour), at(hour).addingTimeInterval(Double(minute) * 60), live: true)])
-                let shape = TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+                let shape = vine(plants)
                 let lowest = fruits(shape).map { $0.y + $0.radius }.max() ?? 0
                 XCTAssertLessThanOrEqual(lowest, shape.height + 0.001, "\(hour) 點開始、第 \(minute) 分鐘")
             }
@@ -154,7 +180,7 @@ final class JournalBoardLayoutTests: XCTestCase {
     func testTheTomatoBeingGrownShowsFromTheStart() {
         for hour in 0..<20 {
             let plants = TomatoVine.plants(from: [stretch(at(hour), at(hour, 3), live: true)])
-            let shape = TomatoVine.grow(plants[0], pointsPerMinute: 0.7, calendar: calendar)
+            let shape = vine(plants)
             XCTAssertEqual(fruits(shape).count, 1, "\(hour) 點開始")
         }
     }

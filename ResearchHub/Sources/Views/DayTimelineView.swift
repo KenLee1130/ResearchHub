@@ -125,7 +125,7 @@ struct DayTimelineView: View {
 
             TomatoVineView(
                 plants: TomatoVine.plants(from: spans.map { .init(start: $0.start, end: $0.end, isLive: $0.live) }),
-                layout: layout, poleX: Self.poleX)
+                layout: layout, now: now, poleX: Self.poleX)
             ForEach(spans, id: \.start) { focusSpot($0, layout: layout, now: now) }
 
             ForEach(layout.blocks) { block in
@@ -240,7 +240,7 @@ struct DayTimelineView: View {
     private func blockView(_ block: DayTimelineLayout.Block, layout: DayTimelineLayout, width: CGFloat) -> some View {
         let style = style(block.event)
         let draggable = canDrag(block)
-        return TimelineBlockView(block: block, width: width, style: style, detail: pomodoroText(for: block))
+        return TimelineBlockView(block: block, width: width, style: style, tomatoes: pomodoroCount(for: block))
             .opacity(blockDrag?.id == block.id ? 0.4 : 1)
             .hoverTip(JournalFormat.tip(block.event, status: style.status))
             .onTapGesture { onOpen(block.event) }
@@ -290,18 +290,18 @@ struct DayTimelineView: View {
         return nil
     }
 
-    /// 「  🍅 1/5」：日記那一行記的已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 專注分鐘）。
+    /// 「1/5」（前面畫一顆番茄）：日記那一行記的已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 專注分鐘）。
     /// 沒記就不寫：旁邊的藤已經是實際專注的紀錄，寫 0 會以為沒做。
-    private func pomodoroText(for block: DayTimelineLayout.Block) -> String {
-        guard block.minutes > 0, workMinutes > 0 else { return "" }
+    private func pomodoroCount(for block: DayTimelineLayout.Block) -> String? {
+        guard block.minutes > 0, workMinutes > 0 else { return nil }
         let total = Int((Double(block.minutes) / Double(workMinutes)).rounded(.up))
         let title = block.event.title.trimmingCharacters(in: .whitespaces)
         let exact = FileSystemStore.plannedCleanText(for: block.event)
         let line = todoLines.first { $0.meta.cleanText == exact } ?? todoLines.first {
             FileSystemStore.hasTimeRange($0.meta.cleanText) && $0.meta.cleanText.hasSuffix(" " + title)
         }
-        guard let done = line?.meta.pomoDone, done > 0 else { return "" }
-        return "  🍅 \(min(done, total))/\(total)"
+        guard let done = line?.meta.pomoDone, done > 0 else { return nil }
+        return "\(min(done, total))/\(total)"
     }
 
     // MARK: - 還沒排時段的待辦（拖進軸裡）

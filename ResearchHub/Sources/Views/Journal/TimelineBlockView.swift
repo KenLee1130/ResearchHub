@@ -36,8 +36,8 @@ struct TimelineBlockView: View {
     /// 這一天那一欄的寬
     let width: CGFloat
     let style: SessionStyle
-    /// 接在時間後面的字（日檢視的番茄數）
-    var detail = ""
+    /// 接在時間後面的番茄數，如「1/5」（只有日檢視有）
+    var tomatoes: String?
     @State private var hovering = false
 
     var body: some View {
@@ -59,9 +59,9 @@ struct TimelineBlockView: View {
 
     @ViewBuilder private var text: some View {
         let start = DayTimelineView.timeText(block.start)
-        let range = DayTimelineView.rangeText(block.start, block.end) + detail
+        let range = DayTimelineView.rangeText(block.start, block.end)
         if let placed = TimelineBlockShape.text(
-            title: block.event.title, range: range, start: start,
+            title: block.event.title, range: range + (tomatoes.map { "  \u{3000}\($0)" } ?? ""), start: start,
             pieces: block.pieces, width: width, isShort: block.minutes < 30, measure: { TextWidth.of($0) }) {
             Group {
                 switch placed.style {
@@ -76,7 +76,14 @@ struct TimelineBlockView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         title.font(.system(size: 12, weight: .semibold)).lineLimit(lines)
                         if time != .none {
-                            Text(verbatim: time == .range ? range : start).font(.system(size: 11)).lineLimit(1)
+                            HStack(spacing: 3) {
+                                Text(verbatim: time == .range ? range : start)
+                                if time == .range, let tomatoes {
+                                    TomatoMark(size: 13).padding(.leading, 3)
+                                    Text(verbatim: tomatoes)
+                                }
+                            }
+                            .font(.system(size: 11)).lineLimit(1)
                         }
                     }
                 case .upright(let units):

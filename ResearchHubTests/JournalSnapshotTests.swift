@@ -53,7 +53,7 @@ final class JournalSnapshotTests: XCTestCase {
                 let now = start.addingTimeInterval(minutes * 60)
                 ZStack(alignment: .topLeading) {
                     TomatoVineView(plants: TomatoVine.plants(from: [.init(start: start, end: now, isLive: true)]),
-                                   layout: layout, poleX: 45)
+                                   layout: layout, now: now, poleX: 45)
                     JournalPalette.now.frame(height: 1).offset(y: layout.y(for: now))
                 }
                 .frame(width: 100)

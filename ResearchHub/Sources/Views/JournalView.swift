@@ -654,7 +654,7 @@ struct JournalView: View {
     }
 
     /// 只在「今天」且日記裡有帶 @est 的待辦時顯示。
-    /// 打勾一項 → estRemaining 立刻少掉那項的估時，可對照 🍅 實跑。
+    /// 打勾一項 → estRemaining 立刻少掉那項的估時，可對照番茄鐘實跑。
     @ViewBuilder private var timeBudgetBar: some View {
         // 日記存檔（journalRevision 變）就重建，不用等每分鐘的定時重繪
         TimelineView(.periodic(from: .now, by: 60)) { _ in
@@ -664,10 +664,13 @@ struct JournalView: View {
                 let overloaded = b.estRemaining > b.leftMinutes
                 let total = max(1, b.ranMinutes + max(b.leftMinutes, b.estRemaining))
                 HStack(spacing: 8) {
-                    Text("🍅 \(h(b.ranMinutes))h ・ 還需 \(h(b.estRemaining))h / 剩 \(h(b.leftMinutes))h")
-                        .font(.caption)
-                        .foregroundStyle(overloaded ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                        .fixedSize()
+                    HStack(spacing: 4) {
+                        TomatoMark()
+                        Text("\(h(b.ranMinutes))h ・ 還需 \(h(b.estRemaining))h / 剩 \(h(b.leftMinutes))h")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(overloaded ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .fixedSize()
                     Capsule()
                         .fill(.quaternary)
                         .frame(width: 150, height: 8)

@@ -2,10 +2,27 @@
 import SwiftUI
 import HubCore
 
-/// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的還沒全紅。
+/// 圖騰番茄：蒂頭是兩個捲鉤，果身刻一個漩渦（Assets.xcassets/Tomato，鏤空的地方透出底色）。
+/// 日記裡的 🍅 都用這顆；編輯器的徽章在 editor.html 有同一份圖（tomatoIcon）。
+struct TomatoMark: View {
+    var size: CGFloat = 15
+    var color = JournalPalette.ripeness(1)
+
+    var body: some View {
+        ZStack {
+            Image("Tomato/body").resizable().foregroundStyle(color)
+            Image("Tomato/calyx").resizable().foregroundStyle(JournalPalette.leaf)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的比較小、還沒全紅。
 /// 格子放不下就稍微疊在一起；疊到數不出來就畫一顆、旁邊寫幾顆。
 struct TomatoRow: View {
     let minutes: Int
+    private static let size: CGFloat = 16
 
     private var tomatoes: Double { Double(minutes) / TomatoVine.minutesPerTomato }
     private var count: Int { max(Int((tomatoes - 0.05).rounded(.up)), 1) }   // 差一分鐘不算多一顆
@@ -15,64 +32,52 @@ struct TomatoRow: View {
             row(step: 13)
             row(step: 9.5)
             HStack(spacing: 3) {
-                Canvas { context, size in
-                    Self.draw(in: context, at: CGPoint(x: 7, y: size.height - 6.5), radius: 5.8, ripeness: 1)
-                }
-                .frame(width: 15, height: 16)
+                TomatoMark(size: Self.size)
                 Text(verbatim: "×\(count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
         }
     }
 
     private func row(step: CGFloat) -> some View {
-        Canvas { context, size in
-            for i in 0..<count {
+        HStack(alignment: .bottom, spacing: step - Self.size) {
+            ForEach(0..<count, id: \.self) { i in
                 let ripeness = min(max(tomatoes - Double(i) + 0.05, 0.3), 1)
-                Self.draw(in: context, at: CGPoint(x: 7 + CGFloat(i) * step, y: size.height - 6.5), radius: 5.8, ripeness: ripeness)
+                TomatoMark(size: Self.size * (ripeness >= 1 ? 1 : 0.66 + 0.24 * ripeness),
+                           color: JournalPalette.ripeness(ripeness))
+                    .frame(width: Self.size)
             }
         }
-        .frame(width: step * CGFloat(count - 1) + 15, height: 16)
-    }
-
-    private static func draw(in context: GraphicsContext, at center: CGPoint, radius: CGFloat, ripeness: Double) {
-        let s = radius * (ripeness >= 1 ? 1 : 0.5 + 0.4 * ripeness)
-        var context = context
-        context.translateBy(x: center.x, y: center.y)
-        context.fill(Path(ellipseIn: CGRect(x: -s, y: -s * 0.9, width: s * 2, height: s * 1.8)),
-                     with: .color(JournalPalette.ripeness(ripeness)))
-        context.fill(Path(ellipseIn: CGRect(x: -s * 0.6, y: -s * 0.42, width: s * 0.46, height: s * 0.3)),
-                     with: .color(.white.opacity(0.45)))
-        var leaf = Path()
-        leaf.addLines([(0, -0.62), (-0.62, -0.95), (-0.2, -0.88), (0, -1.35), (0.2, -0.88), (0.62, -0.95)]
-            .map { CGPoint(x: $0.0 * s, y: $0.1 * s) })
-        leaf.closeSubpath()
-        context.fill(leaf, with: .color(JournalPalette.leaf))
+        .frame(height: Self.size, alignment: .bottom)
     }
 }
 
-/// 日檢視左欄：直線與纏著它長的番茄藤（圖騰版「彎刀捲鉤」）。長相在 `TomatoVine` 算好，這裡只畫。
+/// 日檢視左欄：直線與纏著它一路爬到「現在」的番茄藤（圖騰版「彎刀捲鉤」）。長相在 `TomatoVine` 算好，這裡只畫。
 struct TomatoVineView: View {
     let plants: [TomatoVine.Plant]
     let layout: DayTimelineLayout
+    /// 藤爬到這裡為止；過去的日子整條軸都有，還沒到的日子只有直線
+    let now: Date
     /// 直線在這個寬度裡的位置
     let poleX: CGFloat
 
     var body: some View {
         Canvas { context, size in
-            let grown = plants.map { plant in
-                (y: CGFloat(layout.y(for: plant.start)),
-                 shape: TomatoVine.grow(plant, pointsPerMinute: layout.pointsPerHour / 60))
-            }
+            let shape = now > layout.day
+                ? TomatoVine.grow(day: layout.day, until: min(now, layout.dayEnd), isGrowing: now < layout.dayEnd,
+                                  plants: plants, pointsPerMinute: layout.pointsPerHour / 60)
+                : nil
+            // 長相從半夜算起，軸從 `startHour` 開始：往上移，超出軸的部分 Canvas 會裁掉
+            let vine = moved(context, -Double(layout.startHour) * layout.pointsPerHour)
             // 由後往前：繞到後面的莖 → 直線 → 葉、前面的莖、果
-            for (y, shape) in grown {
-                stroke(visibleStem(shape), front: false, in: moved(context, y), color: JournalPalette.vine, width: 2.6)
+            if let shape {
+                stroke(visibleStem(shape), front: false, in: vine, color: JournalPalette.vine, width: 2.6)
             }
             var pole = Path()
             pole.move(to: CGPoint(x: poleX, y: 0))
             pole.addLine(to: CGPoint(x: poleX, y: size.height))
             context.stroke(pole, with: .color(JournalPalette.grid), lineWidth: 3.6)
             context.stroke(pole, with: .color(JournalPalette.vine), lineWidth: 1.4)
-            for (y, shape) in grown { drawFront(shape, in: moved(context, y)) }
+            if let shape { drawFront(shape, in: vine) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -87,7 +92,7 @@ struct TomatoVineView: View {
     private func drawFront(_ shape: TomatoVine.Shape, in context: GraphicsContext) {
         for leaf in shape.leaves { context.fill(path(of: leaf), with: .color(JournalPalette.vine)) }
         let stem = visibleStem(shape)
-        if shape.isLive, let tip = stem.last {
+        if shape.isGrowing, let tip = stem.last {
             context.fill(growingTip(at: tip, scale: min(shape.height / Self.tipLength, 1)), with: .color(JournalPalette.vine))
         }
         // 先描一圈底色，前面的莖才像壓在直線上
@@ -109,7 +114,7 @@ struct TomatoVineView: View {
 
     /// 正在長的藤，最後一截留給捲鬚，尾端才剛好停在「現在」
     private func visibleStem(_ shape: TomatoVine.Shape) -> [TomatoVine.StemPoint] {
-        shape.isLive ? shape.stem.filter { $0.y <= max(shape.height - Self.tipLength, 0) } : shape.stem
+        shape.isGrowing ? shape.stem.filter { $0.y <= max(shape.height - Self.tipLength, 0) } : shape.stem
     }
 
     /// 莖在直線前面（或後面）的每一小段
