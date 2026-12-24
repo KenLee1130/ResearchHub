@@ -69,9 +69,28 @@ struct BoardSnapshot {
                 focusMinutes: focusMinutes(on: date, pomodoro: pomodoro, now: now),
                 notes: notes[calendar.startOfDay(for: date)] ?? [])
         }
-        let rows = PlanListRow.rows(file: items.file, events: events.events, shown: shown, today: now,
+        let rows = PlanListRow.rows(file: items.file, events: events.events,
+                                    journal: .init(openTodos: openTodos(until: shown.upperBound, now: now, digest: digest),
+                                                   hasLine: { digest($0.start).state(of: $0) != .absent }),
+                                    shown: shown, today: now,
                                     isDone: { digest($0.start).state(of: $0) == .done })
         return BoardSnapshot(days: days, rows: rows)
+    }
+
+    /// 今天到畫面上最後一天，日記裡還沒排時段的待辦
+    static func openTodos(until last: Date, now: Date, digest: (Date) -> JournalDayDigest) -> [(title: String, day: Date)] {
+        let calendar = Calendar.current
+        var result: [(title: String, day: Date)] = []
+        var day = calendar.startOfDay(for: now)
+        let end = max(last, day)
+        while day <= end {
+            for todo in digest(day).todosToSchedule {
+                result.append((title: todo.meta.cleanText.trimmingCharacters(in: .whitespaces), day: day))
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return result
     }
 
     /// 手機和 Mac 同時開著同一段會重疊，先合併再加總

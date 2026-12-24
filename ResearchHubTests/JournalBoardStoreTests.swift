@@ -232,6 +232,110 @@ final class JournalBoardStoreTests: XCTestCase {
         XCTAssertEqual(try firstRow(board).totalMinutes, 0)
     }
 
+    // MARK: - 日記裡打的事在清單上
+
+    private func rows(_ board: Board) -> [PlanListRow] {
+        let shown = future(0)...future(0, plusDays: 9)
+        let digest = { board.store.dayDigest(on: $0) }
+        return PlanListRow.rows(
+            file: board.actions.items.file, events: board.events.events,
+            journal: .init(openTodos: BoardSnapshot.openTodos(until: shown.upperBound, now: .now, digest: digest),
+                           hasLine: { digest($0.start).state(of: $0) != .absent }),
+            shown: shown, today: .now, isDone: { digest($0.start).state(of: $0) == .done })
+    }
+
+    func testTodosToScheduleSkipHabitsDoneAndTimedOnes() {
+        let digest = JournalDayDigest(text: """
+        - [ ] 10:00–11:00 講稿
+          - [ ] 找圖
+        - [ ] 買菜 !high
+          - [ ] 蛋
+        - [ ] 運動 @every(mon)
+        - [x] 寄信
+        - [-] 不做了
+        """)
+        XCTAssertEqual(digest.todosToSchedule.map(\.meta.cleanText), ["買菜"])
+    }
+
+    func testPlacingATodoOnItsOwnDaySchedulesThatLine() throws {
+        let board = try makeBoard()
+        let text = "今天要記得\n\n- [ ] 買菜 !high\n  - 蛋、牛奶\n"
+        board.store.rewriteJournal(on: future(0)) { _ in text }
+        let row = try XCTUnwrap(rows(board).first)
+        XCTAssertEqual(row.title, "買菜")
+
+        board.actions.place(row, start: future(9), end: future(10))
+        let journal = board.journal(future(0))
+        XCTAssertTrue(journal.contains("- [ ] 09:00–10:00 買菜"), journal)
+        XCTAssertTrue(journal.contains("!high"), journal)
+        XCTAssertTrue(journal.contains("  - 蛋、牛奶"), journal)
+        XCTAssertEqual(journal.components(separatedBy: "買菜").count, 2, "不會多寫一行")
+        XCTAssertEqual(rows(board).map(\.totalMinutes), [60])
+        XCTAssertTrue(board.actions.items.file.items.isEmpty, "不用收進清單檔")
+
+        board.actions.history.undo()
+        XCTAssertEqual(board.journal(future(0)), text)
+        XCTAssertTrue(board.events.events.isEmpty)
+    }
+
+    func testPlacingATodoOnAnotherDayMovesItThere() throws {
+        let board = try makeBoard()
+        let text = "- [ ] 買菜\n  - 蛋、牛奶\n- [ ] 寄信\n"
+        board.store.rewriteJournal(on: future(0)) { _ in text }
+        board.actions.place(try XCTUnwrap(rows(board).first { $0.title == "買菜" }),
+                            start: future(9, plusDays: 5), end: future(10, plusDays: 5))
+        XCTAssertFalse(board.journal(future(0)).contains("買菜"))
+        XCTAssertTrue(board.journal(future(0)).contains("- [ ] 寄信"))
+        let journal = board.journal(future(0, plusDays: 5))
+        XCTAssertTrue(journal.contains("- [ ] 09:00–10:00 買菜"), journal)
+        XCTAssertTrue(journal.contains("  - 蛋、牛奶"), journal)
+
+        board.actions.history.undo()
+        XCTAssertEqual(board.journal(future(0)), text)
+        XCTAssertFalse(board.journal(future(0, plusDays: 5)).contains("買菜"))
+    }
+
+    func testUndoAfterFurtherEditsKeepsTheTodo() throws {
+        let board = try makeBoard()
+        board.store.rewriteJournal(on: future(0)) { _ in "- [ ] 買菜\n" }
+        board.actions.place(try XCTUnwrap(rows(board).first), start: future(9), end: future(10))
+        board.store.rewriteJournal(on: future(0)) { $0 + "\n後來又寫了一句\n" }
+        board.actions.history.undo()
+        XCTAssertTrue(board.journal(future(0)).contains("- [ ] 買菜"), board.journal(future(0)))
+        XCTAssertTrue(board.journal(future(0)).contains("後來又寫了一句"))
+    }
+
+    func testDatedTodosStayWhereTheyAre() {
+        XCTAssertNil(FileSystemStore.takingTodo(titled: "交報告", from: "- [ ] 交報告 @due(12/30)\n"))
+        XCTAssertNotNil(FileSystemStore.takingTodo(titled: "交報告", from: "- [ ] 交報告 !high\n"))
+    }
+
+    func testRemovingATypedTaskHidesItButKeepsTheCalendar() throws {
+        let board = try makeBoard()
+        board.actions.addTodo("09:00-10:00 打掃", on: future(0))
+        let row = try XCTUnwrap(rows(board).first)
+        XCTAssertEqual(board.actions.upcomingSessions(of: row).count, 1)
+        board.actions.removeItem(row, upcoming: [])
+        XCTAssertTrue(rows(board).isEmpty)
+        XCTAssertEqual(board.events.events.count, 1)
+
+        board.actions.addTodo("09:00-10:00 打掃", on: future(0, plusDays: 7))
+        XCTAssertEqual(rows(board).map(\.title), ["打掃"], "之後再打的照樣會列")
+    }
+
+    func testCheckingOrDeletingTheLineTakesTheRowOff() throws {
+        let board = try makeBoard()
+        board.actions.addTodo("09:00-10:00 打掃", on: future(0))
+        let session = try XCTUnwrap(board.events.events.first)
+        board.actions.setDone(session, true)
+        XCTAssertTrue(rows(board).isEmpty)
+        board.actions.setDone(session, false)
+        XCTAssertEqual(rows(board).count, 1)
+        board.actions.removeItem(rows(board)[0], upcoming: [session])
+        XCTAssertTrue(rows(board).isEmpty)
+        XCTAssertFalse(board.journal(future(0)).contains("打掃"))
+    }
+
     func testTypingATimedTodoInThePreviewSchedulesIt() throws {
         let board = try makeBoard()
         board.actions.addItems("讀論文")

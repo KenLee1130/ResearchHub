@@ -119,6 +119,7 @@ public final class PlanItemStore {
         var added: [PlanItem] = []
         edit { file in
             for title in titles {
+                file.hidden.removeAll { $0 == PlanListRow.journalID(title) }
                 let item = PlanItem(title: title, colorHex: Self.nextColor(file))
                 file.items.append(item)
                 added.append(item)
@@ -139,11 +140,12 @@ public final class PlanItemStore {
         return item
     }
 
-    /// 從清單拿掉；已經排出去的段不動。
-    public func remove(_ id: UUID) {
+    /// 從清單拿掉；已經排出去的段不動。日記裡同名的待辦與 `typedSessions` 這幾段也不再列出，不然拿掉了又會長回來。
+    /// 之後另外在日記打的時段不在這份名單裡，照樣會列。
+    public func remove(_ id: UUID, title: String, typedSessions: [UUID] = []) {
         edit { file in
             file.items.removeAll { $0.id == id }
-            if !file.hidden.contains(id) { file.hidden.append(id) }
+            for id in [id, PlanListRow.journalID(title)] + typedSessions where !file.hidden.contains(id) { file.hidden.append(id) }
         }
     }
 

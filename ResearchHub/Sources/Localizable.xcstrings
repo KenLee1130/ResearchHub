@@ -6075,6 +6075,36 @@
           }
         }
       }
+    },
+    "日記裡寫的": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From your journal"
+          }
+        }
+      }
+    },
+    "在日記打的待辦會自動列在這裡；做完或刪掉就消失": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To-dos typed in the journal show up here on their own, and leave when done or deleted"
+          }
+        }
+      }
+    },
+    "還沒排，寫在 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not scheduled yet, written on %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

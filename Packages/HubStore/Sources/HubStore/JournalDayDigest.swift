@@ -22,6 +22,8 @@ public nonisolated struct JournalDayDigest: Sendable {
     private let linesByTitle: [String: [Line]]
     /// 沒排時段的待辦，沒做的在前。底下掛在時段行的子待辦不算（它們跟著那一段）。
     public let looseTodos: [TodoLine]
+    /// 要排進行事曆的待辦：還沒做、還沒排。只算最外層的；每逢週幾就出現的（`@every`）是習慣，不列。
+    public let todosToSchedule: [TodoLine]
 
     public init(_ todos: [TodoLine]) {
         var byTitle: [String: [Line]] = [:]
@@ -40,6 +42,8 @@ public nonisolated struct JournalDayDigest: Sendable {
         }
         linesByTitle = byTitle
         looseTodos = loose.filter { !$0.done } + loose.filter(\.done)
+        todosToSchedule = TodoTree.unscheduled(todos)
+            .filter { $0.depth == 0 && $0.todo.meta.everyWeekdays == nil }.map(\.todo)
     }
 
     public init(text: String) { self.init(LibraryIndex.parse(text)) }

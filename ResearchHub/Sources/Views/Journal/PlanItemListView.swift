@@ -38,7 +38,13 @@ struct PlanItemListView: View {
                 .font(.caption)
                 .help("放進行事曆後再拉色塊的底邊改長度")
 
-                ForEach(rows) { itemRow($0) }
+                ForEach(rows.filter { $0.origin == .plan }) { itemRow($0) }
+                let typed = rows.filter { $0.origin == .journal }
+                if !typed.isEmpty {
+                    Text("日記裡寫的").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+                        .help("在日記打的待辦會自動列在這裡；做完或刪掉就消失")
+                    ForEach(typed) { itemRow($0) }
+                }
 
                 Text(hint).font(.caption).foregroundStyle(.secondary)
             }
@@ -148,7 +154,9 @@ struct PlanItemListView: View {
     }
 
     private func summary(_ row: PlanListRow) -> String {
-        guard row.sessionCount > 0 else { return L("還沒排") }
+        guard row.sessionCount > 0 else {
+            return row.openTodoDay.map { L("還沒排，寫在 \(JournalFormat.monthDay($0))") } ?? L("還沒排")
+        }
         var parts = [L("\(row.sessionCount) 段")]
         if row.shownMinutes != row.totalMinutes { parts.append(periodLabel + " " + JournalFormat.hours(row.shownMinutes)) }
         if row.doneMinutes > 0 { parts.append(L("做完 \(JournalFormat.hours(row.doneMinutes))")) }

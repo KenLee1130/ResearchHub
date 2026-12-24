@@ -227,6 +227,81 @@ final class JournalBoardLayoutTests: XCTestCase {
         XCTAssertTrue(rows(file, [upcoming]).isEmpty)
     }
 
+    /// 日記裡打的段都有對應的那一行；`unlined` 是行事曆上另外加的，日記沒有
+    private func typedRows(_ events: [CalendarEvent], file: PlanItemsFile = PlanItemsFile(),
+                           todos: [(title: String, day: Date)] = [], done: Set<UUID> = [], unlined: Set<UUID> = []) -> [PlanListRow] {
+        PlanListRow.rows(file: file, events: events, journal: .init(openTodos: todos, hasLine: { !unlined.contains($0.id) }),
+                         shown: at(0, day: 13)...at(0, day: 19), today: at(12),
+                         isDone: { done.contains($0.id) }, calendar: calendar)
+    }
+
+    func testSessionsTypedInTheJournalAreListedWithTheirHours() {
+        let rows = typedRows([event("改作業", at(17), at(18)), event("準備講稿", at(9, day: 14), at(10, day: 14)),
+                              event("準備講稿", at(12), at(13))])
+        XCTAssertEqual(rows.map(\.title), ["準備講稿", "改作業"], "照下一段的時間排")
+        XCTAssertEqual(rows.map(\.origin), [.journal, .journal])
+        XCTAssertEqual(rows[0].sessionCount, 2)
+        XCTAssertEqual(rows[0].totalMinutes, 120)
+    }
+
+    func testTypedSessionsLeaveTheListWhenDoneOrOver() {
+        let doneToday = event("打掃", at(13), at(17))
+        let yesterday = event("古電", at(9, day: 16), at(11, day: 16))
+        let nextWeek = event("出國", at(9, day: 25), at(10, day: 25))
+        XCTAssertTrue(typedRows([doneToday, yesterday, nextWeek], done: [doneToday.id]).isEmpty)
+        XCTAssertEqual(typedRows([doneToday]).map(\.title), ["打掃"])
+    }
+
+    func testEventsThatAreNotJournalTodosStayOffTheList() {
+        let meeting = event("週會", at(15), at(16))
+        var habit = event("運動", at(18), at(19))
+        habit.repeatRule = EventRepeat(frequency: .weekly)
+        var holiday = event("放假", at(0), at(23))
+        holiday.isAllDay = true
+        XCTAssertTrue(typedRows([meeting, habit, holiday], unlined: [meeting.id]).isEmpty)
+    }
+
+    func testTypedSessionsJoinTheItemWithTheSameName() {
+        var file = PlanItemsFile()
+        let item = PlanItem(title: "proposal", colorHex: "#8B7CF6")
+        file.items = [item]
+        let rows = typedRows([event("proposal", at(9, day: 18), at(11, day: 18), plan: item.id),
+                              event("proposal", at(13), at(14)), event("proposal：寫方法", at(15), at(16))],
+                             file: file, todos: [("proposal", at(0, day: 19))])
+        XCTAssertEqual(rows.map(\.id), [item.id], "同一件事只列一次")
+        XCTAssertEqual(rows[0].totalMinutes, 240)
+        XCTAssertEqual(rows[0].openTodoDay, at(0, day: 19))
+    }
+
+    func testTypedSessionsJoinThePlanWithTheSameName() {
+        let plan = UUID()
+        let rows = typedRows([event("期中考", at(9, day: 18), at(10, day: 18), plan: plan), event("期中考", at(13), at(14))])
+        XCTAssertEqual(rows.map(\.id), [plan])
+        XCTAssertEqual(rows[0].totalMinutes, 120)
+    }
+
+    func testUnscheduledTodosAreListedOnce() {
+        let rows = typedRows([event("講稿", at(13), at(14))],
+                             todos: [("買菜", at(0, day: 18)), ("買菜", at(0)), ("講稿", at(0, day: 18))])
+        XCTAssertEqual(rows.map(\.title), ["買菜", "講稿"], "還沒排的在前")
+        XCTAssertEqual(rows[0].sessionCount, 0)
+        XCTAssertEqual(rows[0].openTodoDay, at(0), "最早的那一天")
+        XCTAssertEqual(rows[1].sessionCount, 1)
+    }
+
+    func testHidingATypedTaskDoesNotHideWhatIsTypedLater() {
+        let old = event("打掃", at(13), at(17))
+        var file = PlanItemsFile()
+        file.hidden = [old.id, PlanListRow.journalID("買菜")]
+        XCTAssertTrue(typedRows([old], file: file, todos: [("買菜", at(0))]).isEmpty)
+        XCTAssertEqual(typedRows([old, event("打掃", at(9, day: 19), at(10, day: 19))], file: file).map(\.totalMinutes), [60])
+    }
+
+    func testJournalIDsFollowTheTitle() {
+        XCTAssertEqual(PlanListRow.journalID("買菜"), PlanListRow.journalID("買菜"))
+        XCTAssertNotEqual(PlanListRow.journalID("買菜"), PlanListRow.journalID("買茶"))
+    }
+
     func testPastedLinesBecomeItems() {
         XCTAssertEqual(PlanItemsFile.titles(from: "- [ ] proposal\n\n2. 讀 CFT 第 5 章\n• 3D 圖\n"), ["proposal", "讀 CFT 第 5 章", "3D 圖"])
     }
