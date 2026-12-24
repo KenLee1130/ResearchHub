@@ -36,8 +36,6 @@ struct TimelineBlockView: View {
     /// 這一天那一欄的寬
     let width: CGFloat
     let style: SessionStyle
-    /// 從頂端算起，已經過去幾點高；做完的不管它
-    let elapsed: CGFloat
     /// 接在時間後面的番茄數，如「1/5」（只有日檢視有）
     var tomatoes: String?
     @State private var hovering = false
@@ -46,7 +44,7 @@ struct TimelineBlockView: View {
         let outline = TimelineBlockOutline(pieces: block.pieces)
         ZStack(alignment: .topLeading) {
             outline.fill(style.fill(hovering: hovering))
-            if style.status != .done, elapsed > 0 { elapsedPart(outline) }
+            if style.status == .missed { outline.stroke(style.color, style: SessionStyle.missedStroke) }
             text
         }
         .frame(width: width, height: max(block.height, 4), alignment: .topLeading)
@@ -55,15 +53,6 @@ struct TimelineBlockView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: JournalFormat.tip(block.event, status: style.status)))
         .accessibilityAddTraits(.isButton)
-    }
-
-    /// 已經過去的那一段，隨時間往下推；還沒到的維持原色
-    private func elapsedPart(_ outline: TimelineBlockOutline) -> some View {
-        ZStack {
-            outline.fill(style.elapsedFill(hovering: hovering))
-            if !style.hasFocus { outline.stroke(style.color, style: SessionStyle.dashedStroke) }
-        }
-        .mask(alignment: .top) { Rectangle().frame(height: min(elapsed, block.height)) }
     }
 
     // MARK: - 字

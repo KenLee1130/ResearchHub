@@ -10,39 +10,33 @@ struct SessionStyle: Equatable {
     /// 圖示對應的名稱（清單上那件事，或行程標題）
     let name: String
     let status: PlanSessionStatus
-    /// 這段時間有番茄鐘紀錄，或日記那一行記了番茄
-    let hasFocus: Bool
 
-    init(event: CalendarEvent, status: PlanSessionStatus, hasFocus: Bool, items: PlanItemsFile, tag: EventTag?) {
+    init(event: CalendarEvent, status: PlanSessionStatus, items: PlanItemsFile, tag: EventTag?) {
         color = items.item(event.planID).map { Color(hex: $0.colorHex) } ?? tag?.color ?? .gray
         icon = items.icon(for: event)
         name = items.name(of: event)
         self.status = status
-        self.hasFocus = hasFocus
     }
 
-    /// 色塊的底色：壓在格線上所以不透明；做完的淡一半
+    /// 色塊的底色：壓在格線上所以不透明；做完的淡一半，過了沒做的只剩虛線框
     func fill(hovering: Bool = false) -> Color {
-        JournalPalette.grid.mix(with: color, by: status == .done ? 0.18 : hovering ? 0.46 : 0.34)
+        switch status {
+        case .missed: JournalPalette.grid
+        case .done: JournalPalette.grid.mix(with: color, by: 0.18)
+        case .upcoming, .past: JournalPalette.grid.mix(with: color, by: hovering ? 0.46 : 0.34)
+        }
     }
-
-    /// 色塊裡已經過去的那一段：有番茄鐘就變淡，沒有就只剩虛線框
-    func elapsedFill(hovering: Bool = false) -> Color {
-        hasFocus ? JournalPalette.grid.mix(with: color, by: hovering ? 0.24 : 0.16) : JournalPalette.grid
-    }
-
-    /// 還沒做完、時間已經過了
-    private var isOver: Bool { status == .missed || status == .past }
-    /// 圖示方塊要畫虛線框：過了而且沒有番茄鐘
-    var tileIsDashed: Bool { isOver && !hasFocus }
 
     /// 圖示方塊比色塊小，底色深一點才看得出是哪件事
     func tileFill() -> Color {
-        if tileIsDashed { return JournalPalette.grid }
-        return JournalPalette.grid.mix(with: color, by: status == .done || isOver ? 0.20 : 0.45)
+        switch status {
+        case .missed: JournalPalette.grid
+        case .done: JournalPalette.grid.mix(with: color, by: 0.20)
+        case .upcoming, .past: JournalPalette.grid.mix(with: color, by: 0.45)
+        }
     }
 
-    static let dashedStroke = StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+    static let missedStroke = StrokeStyle(lineWidth: 1.5, dash: [4, 3])
 }
 
 /// 日記檢視共用的文字格式。
@@ -62,7 +56,7 @@ enum JournalFormat {
         if !event.isAllDay { text += "，" + hours(Int(event.end.timeIntervalSince(event.start) / 60)) }
         switch status {
         case .done: text += L("，做完了")
-        case .missed: text += L("，過了還沒打勾")
+        case .missed: text += L("，過了沒做")
         case .upcoming, .past: break
         }
         return text

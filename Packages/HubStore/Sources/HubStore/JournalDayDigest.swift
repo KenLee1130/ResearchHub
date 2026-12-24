@@ -16,8 +16,6 @@ public nonisolated struct JournalDayDigest: Sendable {
         let cleanText: String
         let isTimed: Bool
         let isDone: Bool
-        /// 這一行記的已投入幾顆番茄（`@pomo(n)`）
-        let pomodoros: Int
     }
 
     /// 剝掉時段的標題 → 對應的行
@@ -34,7 +32,7 @@ public nonisolated struct JournalDayDigest: Sendable {
             let text = todo.meta.cleanText.trimmingCharacters(in: .whitespaces)
             let title = FileSystemStore.strippingTimeRange(text)
             let isTimed = title != text
-            byTitle[title, default: []].append(Line(cleanText: text, isTimed: isTimed, isDone: todo.done, pomodoros: todo.meta.pomoDone ?? 0))
+            byTitle[title, default: []].append(Line(cleanText: text, isTimed: isTimed, isDone: todo.done))
 
             if let indent = timedIndent, todo.indent > indent { continue }
             timedIndent = isTimed ? todo.indent : nil
@@ -47,20 +45,12 @@ public nonisolated struct JournalDayDigest: Sendable {
     public init(text: String) { self.init(LibraryIndex.parse(text)) }
 
     public func state(of event: CalendarEvent) -> LineState {
-        guard let (line, lines) = matched(event) else { return .absent }
+        let title = event.title.trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty, let lines = linesByTitle[title] else { return .absent }
+        let exact = FileSystemStore.plannedCleanText(for: event)
+        let line = lines.first { $0.cleanText == exact } ?? lines.first(where: \.isTimed) ?? lines[0]
         // 另外寫了一行同名、沒寫時間的待辦而且勾了，也算做完；勾的是另一個時段就不算
         return line.isDone || lines.contains { !$0.isTimed && $0.isDone } ? .done : .open
-    }
-
-    /// 日記那一行記了番茄（`@pomo(n)`）
-    public func hasLoggedPomodoros(_ event: CalendarEvent) -> Bool { (matched(event)?.line.pomodoros ?? 0) > 0 }
-
-    /// 事件對應的那一行，與所有同標題的行
-    private func matched(_ event: CalendarEvent) -> (line: Line, all: [Line])? {
-        let title = event.title.trimmingCharacters(in: .whitespaces)
-        guard !title.isEmpty, let lines = linesByTitle[title] else { return nil }
-        let exact = FileSystemStore.plannedCleanText(for: event)
-        return (lines.first { $0.cleanText == exact } ?? lines.first(where: \.isTimed) ?? lines[0], lines)
     }
 
     /// 畫在行事曆上的狀態。過了沒做 = 時間過了、日記裡有這一行而且沒勾。

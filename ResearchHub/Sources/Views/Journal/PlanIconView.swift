@@ -52,8 +52,8 @@ struct PlanIconTile: View {
             .frame(width: size, height: size)
             .background(style.tileFill(), in: shape)
             .overlay {
-                if style.tileIsDashed {
-                    shape.strokeBorder(style.color, style: SessionStyle.dashedStroke)
+                if style.status == .missed {
+                    shape.strokeBorder(style.color, style: SessionStyle.missedStroke)
                 } else if hovering {
                     shape.strokeBorder(style.color, lineWidth: 1.5)
                 }

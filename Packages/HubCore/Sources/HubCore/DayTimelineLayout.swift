@@ -304,11 +304,6 @@ public struct DayTimelineLayout: Equatable, Sendable {
         Self.position(of: date.timeIntervalSince(day) / 3600, in: segments, pointsPerHour: pointsPerHour)
     }
 
-    /// 色塊從頂端算起，已經過去幾點高
-    public func elapsed(of block: Block, now: Date) -> Double {
-        now <= block.start ? 0 : now >= block.end ? block.height : y(for: now) - block.y
-    }
-
     /// 軸上這個位置屬於哪一段；落在摺處就給比較近的那段。
     private func segment(at y: Double) -> Segment {
         segments.first { y <= bottom(of: $0) + foldHeight / 2 } ?? segments[segments.count - 1]

@@ -351,7 +351,6 @@ struct JournalView: View {
 
     private func sessionStyle(of event: CalendarEvent, digest: JournalDayDigest) -> SessionStyle {
         SessionStyle(event: event, status: digest.status(of: event, now: .now),
-                     hasFocus: digest.hasLoggedPomodoros(event) || pomodoro.hasFocus(during: event),
                      items: planItems.file, tag: eventStore.tag(for: event.tagID))
     }
 

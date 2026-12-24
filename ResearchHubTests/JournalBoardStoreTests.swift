@@ -98,20 +98,6 @@ final class JournalBoardStoreTests: XCTestCase {
         XCTAssertEqual(digest.status(of: event("家教", at(9), at(10)), now: at(20)), .past, "日記沒有這一行：看不出有沒有做")
     }
 
-    func testLoggedPomodorosBelongToTheMatchingLine() {
-        let digest = JournalDayDigest(text: "- [ ] 09:00–11:00 proposal @pomo(2)\n- [ ] 14:00–16:00 proposal\n")
-        XCTAssertTrue(digest.hasLoggedPomodoros(event("proposal", at(9), at(11))))
-        XCTAssertFalse(digest.hasLoggedPomodoros(event("proposal", at(14), at(16))))
-        XCTAssertFalse(digest.hasLoggedPomodoros(event("家教", at(9), at(10))))
-    }
-
-    func testFocusCountsFromFiveOverlappingMinutes() {
-        let spans = [FocusSpan(start: at(8), end: at(9, 3), live: false)]
-        XCTAssertTrue(hasFocus(spans, from: at(8, 30), to: at(9)))
-        XCTAssertFalse(hasFocus(spans, from: at(9), to: at(10)), "上一件事晚 3 分鐘收尾不算")
-        XCTAssertFalse(hasFocus([], from: at(9), to: at(10)))
-    }
-
     func testCheckedUntimedLineWithTheSameTitleCounts() {
         let digest = JournalDayDigest(text: "- [ ] 14:00–16:00 proposal\n- [x] proposal\n")
         XCTAssertEqual(digest.state(of: event("proposal", at(14), at(16))), .done)
@@ -218,7 +204,7 @@ final class JournalBoardStoreTests: XCTestCase {
 
     private func session(_ event: CalendarEvent, _ board: Board, now: Date) -> BoardSession {
         let status = board.store.dayDigest(on: event.start).status(of: event, now: now)
-        return BoardSession(event: event, style: SessionStyle(event: event, status: status, hasFocus: false, items: board.actions.items.file, tag: nil),
+        return BoardSession(event: event, style: SessionStyle(event: event, status: status, items: board.actions.items.file, tag: nil),
                             isReturned: false)
     }
 

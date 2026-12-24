@@ -107,7 +107,7 @@ struct WeekBoardView: View {
                 ForEach(layout.folds, id: \.self) { AxisFold(height: layout.foldHeight).offset(y: $0) }
             }
             ForEach(Array(zip(days, layouts).enumerated()), id: \.element.0.date) { i, pair in
-                dayColumn(pair.0, layout: pair.1, now: now, width: width)
+                dayColumn(pair.0, layout: pair.1, width: width)
                     .offset(x: CGFloat(i) * width)
             }
             if let ghost, let i = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: ghost.start) }) {
@@ -141,11 +141,11 @@ struct WeekBoardView: View {
         .allowsHitTesting(false)
     }
 
-    private func dayColumn(_ day: BoardDay, layout: DayTimelineLayout, now: Date, width: CGFloat) -> some View {
+    private func dayColumn(_ day: BoardDay, layout: DayTimelineLayout, width: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             ForEach(layout.blocks) { block in
                 if let session = day.sessions.first(where: { $0.event.id == block.event.id }) {
-                    SessionBlock(block: block, session: session, width: width, elapsed: layout.elapsed(of: block, now: now),
+                    SessionBlock(block: block, session: session, width: width,
                                  onOpen: { onOpen(session.event) },
                                  onMove: { onMove(session, $0, $1) },
                                  onResize: { onResize(session, $0) }, onDrop: onDrop)
@@ -162,7 +162,6 @@ private struct SessionBlock: View {
     let block: DayTimelineLayout.Block
     let session: BoardSession
     let width: CGFloat
-    let elapsed: CGFloat
     let onOpen: () -> Void
     let onMove: (CGFloat, CGPoint) -> Void
     let onResize: (CGPoint) -> Void
@@ -174,7 +173,7 @@ private struct SessionBlock: View {
     private var draggable: Bool { block.start == block.event.start && block.end == block.event.end }
 
     var body: some View {
-        TimelineBlockView(block: block, width: width, style: session.style, elapsed: elapsed)
+        TimelineBlockView(block: block, width: width, style: session.style)
             .hoverTip(JournalFormat.tip(block.event, status: session.style.status))
             .onTapGesture(perform: onOpen)
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(PlanBoardView.space))
