@@ -11,7 +11,6 @@ import UniformTypeIdentifiers
 struct DayTimelineView: View {
     /// 蕃茄鐘紀錄與正在跑的那段 → 番茄藤
     @Environment(PomodoroModel.self) private var pomodoro
-    @AppStorage(PomodoroModel.SettingsKey.workMinutes) private var workMinutes = 25
     /// 預設範圍（設定可改）：沒有更早／更晚的事件時軸從幾點到幾點
     @AppStorage("timeline.startHour") private var defaultStartHour = 8
     @AppStorage("timeline.endHour") private var defaultEndHour = 22
@@ -127,7 +126,7 @@ struct DayTimelineView: View {
             gaps(layout, now: now, isToday: isToday, isPast: isPast)
 
             TomatoVineView(
-                plants: TomatoVine.plants(from: spans.map { .init(start: $0.start, end: $0.end, isLive: $0.live) }),
+                plants: TomatoVine.plants(from: spans.map { .init(start: $0.start, end: $0.end, isLive: $0.live, isFlow: $0.isFlow) }),
                 layout: layout, now: now, poleX: Self.poleX)
             ForEach(spans, id: \.start) { focusSpot($0, layout: layout, now: now) }
 
@@ -290,11 +289,11 @@ struct DayTimelineView: View {
         return nil
     }
 
-    /// 「1/5」（前面畫一顆番茄）：日記那一行記的已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 專注分鐘）。
+    /// 「1/5」（前面畫一顆番茄）：日記那一行記的已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 一顆 30 分鐘）。
     /// 沒記就不寫：旁邊的藤已經是實際專注的紀錄，寫 0 會以為沒做。
     private func pomodoroCount(for block: DayTimelineLayout.Block) -> String? {
-        guard block.minutes > 0, workMinutes > 0 else { return nil }
-        let total = Int((Double(block.minutes) / Double(workMinutes)).rounded(.up))
+        guard block.minutes > 0 else { return nil }
+        let total = Int((Double(block.minutes) / TomatoVine.minutesPerTomato).rounded(.up))
         let title = block.event.title.trimmingCharacters(in: .whitespaces)
         let exact = FileSystemStore.plannedCleanText(for: block.event)
         let line = todoLines.first { $0.meta.cleanText == exact } ?? todoLines.first {

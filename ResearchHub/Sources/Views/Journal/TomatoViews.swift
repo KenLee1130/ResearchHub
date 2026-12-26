@@ -2,13 +2,12 @@
 import SwiftUI
 import HubCore
 
-/// 月曆格子底部的番茄：每專注 25 分鐘一顆，沒滿的是還沒紅的圓環。
+/// 月曆格子底部的番茄：一顆 30 分鐘（含休息），沒滿的是還沒紅的圓環。
 /// 格子放不下就稍微疊在一起；疊到數不出來就畫一顆、旁邊寫幾顆。
 struct TomatoRow: View {
-    let minutes: Int
+    let tomatoes: Double
     private static let size: CGFloat = 14
 
-    private var tomatoes: Double { Double(minutes) / TomatoVine.minutesPerTomato }
     private var count: Int { max(Int((tomatoes - 0.05).rounded(.up)), 1) }   // 差一分鐘不算多一顆
 
     var body: some View {

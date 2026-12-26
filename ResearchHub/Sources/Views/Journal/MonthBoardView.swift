@@ -3,7 +3,7 @@ import SwiftUI
 import HubCore
 import HubStore
 
-/// 月檢視：格子裡只放圖——每段行程一個圖示、每件待辦一個圓圈、每專注 25 分鐘一顆番茄、筆記更新一張紙。
+/// 月檢視：格子裡只放圖——每段行程一個圖示、每件待辦一個圓圈、專注的時間換成番茄、筆記更新一張紙。
 /// 滑鼠碰到哪個圖就說那是什麼；點一天打開預覽。
 struct MonthBoardView: View {
     let days: [BoardDay]
@@ -89,8 +89,8 @@ struct MonthBoardView: View {
             Spacer(minLength: 0)
             if !day.todos.isEmpty { TodoRings(todos: day.todos) }
             if day.focusMinutes > 0 {
-                TomatoRow(minutes: day.focusMinutes)
-                    .hoverTip(focusTip(day.focusMinutes))
+                TomatoRow(tomatoes: day.tomatoes)
+                    .hoverTip(focusTip(day))
             }
         }
         .padding(6)
@@ -120,9 +120,9 @@ struct MonthBoardView: View {
             .background(isToday ? Color.accentColor : JournalPalette.grid.opacity(0.8), in: Capsule())
     }
 
-    private func focusTip(_ minutes: Int) -> String {
-        let count = (Double(minutes) / TomatoVine.minutesPerTomato).formatted(.number.precision(.fractionLength(0...1)))
-        return L("專注 \(JournalFormat.hours(minutes))，約 \(count) 顆番茄（一顆 25 分鐘）")
+    private func focusTip(_ day: BoardDay) -> String {
+        let count = day.tomatoes.formatted(.number.precision(.fractionLength(0...1)))
+        return L("專注 \(JournalFormat.hours(day.focusMinutes))，約 \(count) 顆番茄（一顆 30 分鐘，含休息）")
     }
 }
 

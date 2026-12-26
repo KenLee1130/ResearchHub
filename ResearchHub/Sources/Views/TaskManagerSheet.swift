@@ -155,12 +155,9 @@ struct TaskManagerSheet: View {
         .onAppear(perform: rescan)
     }
 
-    // MARK: - est 調整（一步 = 一顆蕃茄的分鐘數，跟蕃茄鐘設定連動）
+    // MARK: - est 調整（一步 = 一顆蕃茄，含休息）
 
-    private static var pomoMinutes: Int {
-        let v = UserDefaults.standard.integer(forKey: PomodoroModel.SettingsKey.workMinutes)
-        return v > 0 ? v : 25
-    }
+    private static let pomoMinutes = Int(TomatoVine.minutesPerTomato)
 
     private static func estLabel(_ m: Int?) -> String {
         guard let m, m > 0 else { return "—" }

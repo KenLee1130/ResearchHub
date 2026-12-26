@@ -112,8 +112,8 @@ final class JournalBoardLayoutTests: XCTestCase {
 
     // MARK: - 番茄藤
 
-    private func stretch(_ start: Date, _ end: Date, live: Bool = false) -> TomatoVine.Stretch {
-        .init(start: start, end: end, isLive: live)
+    private func stretch(_ start: Date, _ end: Date, live: Bool = false, flow: Bool = false) -> TomatoVine.Stretch {
+        .init(start: start, end: end, isLive: live, isFlow: flow)
     }
 
     private func fruits(_ shape: TomatoVine.Shape) -> [TomatoVine.Fruit] { shape.trusses.flatMap(\.fruits) }
@@ -163,10 +163,21 @@ final class JournalBoardLayoutTests: XCTestCase {
         XCTAssertEqual(TomatoVine.plants(from: [stretch(at(9), at(9, 25)), stretch(at(10), at(10, 25))]).count, 2)
     }
 
-    func testOneRedFruitPer25Minutes() {
-        let plants = TomatoVine.plants(from: [stretch(at(9), at(10, 40))])
-        let shape = vine(plants)
-        XCTAssertEqual(fruits(shape).filter { $0.ripeness >= 1 }.count, 4, "100 分鐘 = 4 顆")
+    func testATomatoIsHalfAnHourIncludingTheBreak() {
+        func red(_ stretches: [TomatoVine.Stretch]) -> Int {
+            fruits(vine(TomatoVine.plants(from: stretches))).filter { $0.ripeness >= 1 }.count
+        }
+        XCTAssertEqual(red([stretch(at(9), at(11), flow: true)]), 4, "無限模式連續 2 小時")
+        XCTAssertEqual(red([stretch(at(9), at(9, 25), flow: true)]), 0, "無限模式 25 分鐘還沒滿")
+        XCTAssertEqual(red([stretch(at(9), at(9, 25))]), 1, "倒數一輪：休息沒記，25 分鐘就是一顆")
+        XCTAssertEqual(red((0..<4).map { stretch(at(9, 30 * $0), at(9, 30 * $0 + 25)) }), 4, "四輪各休息 5 分鐘，佔 2 小時")
+    }
+
+    func testTomatoesAreCountedPerStretch() {
+        let mixed = TomatoVine.plants(from: [stretch(at(9), at(9, 25)), stretch(at(9, 30), at(10, 30), flow: true)])
+        XCTAssertEqual(mixed.count, 1)
+        XCTAssertEqual(mixed[0].tomatoes, 3, accuracy: 0.001)
+        XCTAssertEqual(mixed[0].minute(atTomato: 2), 60, accuracy: 0.001, "第二顆在 10:00 滿")
     }
 
     func testGrowingDoesNotRearrangeWhatIsAlreadyThere() {

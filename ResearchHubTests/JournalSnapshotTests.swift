@@ -52,7 +52,7 @@ final class JournalSnapshotTests: XCTestCase {
         for dark in [true, false] {
             let rows = VStack(alignment: .leading, spacing: 8) {
                 ForEach([3, 8, 13, 19, 25, 60, 175, 240, 400], id: \.self) { minutes in
-                    TomatoRow(minutes: minutes).frame(width: 116, alignment: .leading)
+                    TomatoRow(tomatoes: Double(minutes) / TomatoVine.minutesPerTomato).frame(width: 116, alignment: .leading)
                 }
             }
             try snapshot(rows, dark ? "tomatoes" : "tomatoes-light", dark: dark, size: CGSize(width: 140, height: 230))

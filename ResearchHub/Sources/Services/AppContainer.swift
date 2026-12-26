@@ -57,10 +57,5 @@ final class AppContainer {
                 return await zotero.pdfAttachment(for: item)?.key
             },
             fetch: { key in await zotero.fulltext(attachmentKey: key) })
-        // @est 進度條一格 = 一顆蕃茄的分鐘數（蕃茄鐘設定）
-        blockEditor.pomoMinutesProvider = {
-            let v = UserDefaults.standard.integer(forKey: PomodoroModel.SettingsKey.workMinutes)
-            return v > 0 ? v : 25
-        }
     }
 }

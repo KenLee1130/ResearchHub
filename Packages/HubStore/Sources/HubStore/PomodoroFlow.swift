@@ -250,14 +250,16 @@ public struct FocusSpan: Equatable, Sendable {
     public let end: Date
     /// 還在進行中（畫成延伸到現在、末端有圓點）
     public let live: Bool
+    /// 無限模式記的；false = 倒數的一輪（換算番茄的標準不同，見 `TomatoVine.Stretch`）
+    public let isFlow: Bool
     /// 來自哪筆完成的紀錄（點紅線看當時做了什麼、聽了什麼）
     public var sessionID: UUID? = nil
     /// 來自哪台裝置正在跑的那段
     public var liveState: PomodoroLiveState? = nil
 
-    public init(start: Date, end: Date, live: Bool,
+    public init(start: Date, end: Date, live: Bool, isFlow: Bool = false,
                 sessionID: UUID? = nil, liveState: PomodoroLiveState? = nil) {
-        self.start = start; self.end = end; self.live = live
+        self.start = start; self.end = end; self.live = live; self.isFlow = isFlow
         self.sessionID = sessionID; self.liveState = liveState
     }
 }
@@ -292,7 +294,7 @@ public func pomodoroFocusSpans(day: Date, sessions: [PomodoroSession], live: [Po
         guard s.date > dayStart, s.date.timeIntervalSince(dayEnd) < 86_400 else { continue }
         for span in s.workSpans(calendar: calendar) {
             if let c = span.clipped(from: dayStart, to: dayEnd) {
-                result.append(FocusSpan(start: c.start, end: c.end, live: false, sessionID: s.id))
+                result.append(FocusSpan(start: c.start, end: c.end, live: false, isFlow: s.isFlow, sessionID: s.id))
             }
         }
     }
@@ -307,7 +309,7 @@ public func pomodoroFocusSpans(day: Date, sessions: [PomodoroSession], live: [Po
             if let c = span.clipped(from: dayStart, to: dayEnd) {
                 // 最後一段延伸到現在的才算「進行中」
                 let isLast = i == spans.count - 1 && span.end >= now.addingTimeInterval(-1)
-                result.append(FocusSpan(start: c.start, end: c.end, live: isLast, liveState: state))
+                result.append(FocusSpan(start: c.start, end: c.end, live: isLast, isFlow: state.kind == .flow, liveState: state))
             }
         }
     }

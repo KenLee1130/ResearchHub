@@ -338,7 +338,7 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   過了沒做的段退回清單時事件留著（週檢討的執行率要算它），只把 id 記進 `returned`。
 - ② HubCore 純計算（測試 `JournalBoardLayoutTests`）：`DayTimelineLayout.Block.pieces`（只在重疊的時間變窄）、
   `.week(…)`（七天共用一組小時刻度）、`.segments`（固定範圍以外只顯示有事件或專注的小時，其餘收成 `AxisFold` 一條波浪線）、`TimelineBlockShape`（色塊外框與字怎麼排）、`TomatoVine`（番茄藤：從軸頂爬到「現在」，
-  有專注的地方才結番茄、每 25 分鐘一顆；長相由日期與開始時刻決定，之後只會往下長、不會重排）、`PlanIcon`（自己挑的 → 名稱關鍵字 → 第一個字）、`PlanListRow`。
+  有專注的地方才結番茄、一顆 30 分鐘含休息；倒數模式不記休息，專注 25 分鐘就是一顆；長相由日期與開始時刻決定，之後只會往下長、不會重排）、`PlanIcon`（自己挑的 → 名稱關鍵字 → 第一個字）、`PlanListRow`。
   HubStore（測試 `JournalBoardStoreTests`）：`PlanItemStore`、`JournalDayDigest`（一天日記 → 每段做了沒、還有哪些待辦；
   同名的段用時刻分辨）、`PlannedLineEditing`（打勾、收回時日記那一行怎麼改，都是舊文字 → 新文字）。
 - ③ `Views/Journal/`：`PlanBoardView`（月、週共用：清單＋板子、拖曳、預覽、復原）、`MonthBoardView`、`WeekBoardView`、
@@ -437,7 +437,7 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
      注入方式：`EditorLocalization.L`（app 啟動時掛上自己的 `L()`，套件字串跟隨 app 語言）；
      `EditorPalette`（app 依主題算好傳給 `SourceTextView`，取代直接讀 `AppTheme`）；
      `SourceTextView` 轉交 `zotero`／`noteLinks`／`activeEditor` 給 `PastingTextView`；
-     `BlockEditorView` 明確收 `host`，`BlockEditorHost.pomoMinutesProvider` 由 `AppContainer` 掛上；
+     `BlockEditorView` 明確收 `host`；
      `MarkdownPreviewView` 收 `noteLinks`。HubEditor 不再引用 app 的任何型別。
      `Views/` 只剩 SwiftUI 頁面與 `CommandRouting`／`EditorHandle`（守則 2 達成）。
    - `AppContainer`（已落地，2026-10-23）：`Services/AppContainer.swift` 是唯一的 composition root，

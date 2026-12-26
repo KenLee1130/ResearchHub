@@ -5498,12 +5498,12 @@
         }
       }
     },
-    "專注 %@，約 %@ 顆番茄（一顆 25 分鐘）": {
+    "專注 %@，約 %@ 顆番茄（一顆 30 分鐘，含休息）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Focused %1$@, about %2$@ tomatoes (25 min each)"
+            "value": "Focused %1$@, about %2$@ tomatoes (30 min each, break included)"
           }
         }
       }
