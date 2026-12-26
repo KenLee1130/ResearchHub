@@ -34,13 +34,65 @@ struct PlanBoardActions {
     /// 清單上的一件事排進行事曆
     func place(_ row: PlanListRow, start: Date, end: Date) {
         let before = items.file
-        let item = items.adopt(id: row.id, title: row.title, colorHex: colorHex(of: row))
         // 標籤（大塊／固定／碎片…）沿用這件事上一段的
-        let event = CalendarEvent(title: item.title, isAllDay: false, start: start, end: end,
-                                  tagID: row.tagID ?? events.tags.first?.id, planID: item.id, planTitle: item.title)
-        add(event)
-        items.consumeRedo(item.id)
-        history.record { remove(event); items.restore(before) }
+        var event = CalendarEvent(title: row.title, isAllDay: false, start: start, end: end,
+                                  tagID: row.tagID ?? events.tags.first?.id)
+        // 日記裡打的事照標題認，不用收進清單檔
+        if row.origin == .plan {
+            let item = items.adopt(id: row.id, title: row.title, colorHex: colorHex(of: row))
+            event.planID = item.id
+            event.planTitle = item.title
+            items.consumeRedo(item.id)
+        }
+        let takeBack = place(event, takingTodoFrom: row.openTodoDay)
+        history.record { takeBack(); items.restore(before) }
+    }
+
+    /// 排進行事曆與日記。日記裡已經有一行同名、還沒排的待辦，就把那一行排進去（寫在別天的就搬過來），
+    /// 不另外多寫一行。回傳反動作。
+    private func place(_ event: CalendarEvent, takingTodoFrom todoDay: Date?) -> () -> Void {
+        var edits: [(day: Date, before: String, after: String)] = []
+        func edit(_ day: Date, _ change: (String) -> String?) {
+            editJournal(day) { text in
+                guard let updated = change(text), updated != text else { return nil }
+                edits.append((day, text, updated))
+                return updated
+            }
+        }
+
+        events.add(event)
+        if let todoDay, Calendar.current.isDate(todoDay, inSameDayAs: event.start) {
+            edit(event.start) {
+                FileSystemStore.schedulingTodo(titled: event.title, as: event, in: $0)
+                    ?? FileSystemStore.restoringPlannedLine(for: event, in: $0)
+            }
+        } else {
+            var moved: [String]?
+            if let todoDay {
+                edit(todoDay) {
+                    let taken = FileSystemStore.takingTodo(titled: event.title, from: $0)
+                    moved = taken?.block
+                    return taken?.rest
+                }
+            }
+            edit(event.start) { text in
+                moved.map { FileSystemStore.insertingTodo($0, as: event, into: text) }
+                    ?? FileSystemStore.restoringPlannedLine(for: event, in: text)
+            }
+        }
+
+        let done = edits
+        return {
+            events.delete(event)
+            for step in done.reversed() {
+                editJournal(step.day) { text in
+                    if text == step.after { return step.before }
+                    // 之後又被改過：不能整份換回去。原本就是一行待辦的只拿掉時段，不然那件事會不見
+                    return todoDay == nil ? FileSystemStore.removingPlannedLine(for: event, in: text)
+                        : JournalEventSync.unscheduling(event, in: text)
+                }
+            }
+        }
     }
 
     /// 拖到別的時間或別天；重複的行程改的是整個系列的時刻
@@ -153,7 +205,9 @@ struct PlanBoardActions {
     /// 從清單拿掉；`includingUpcoming` 連還沒到的段一起刪
     func removeItem(_ row: PlanListRow, upcoming: [CalendarEvent]) {
         let before = items.file
-        items.remove(row.id)
+        let today = Calendar.current.startOfDay(for: .now)
+        items.remove(row.id, title: row.title,
+                     typedSessions: events.events.filter { $0.end >= today && isTyped($0, under: row) }.map(\.id))
         upcoming.forEach { remove($0) }
         history.record {
             upcoming.forEach { add($0) }
@@ -163,18 +217,29 @@ struct PlanBoardActions {
 
     /// 這件事今天以後、還沒做、不重複的段
     func upcomingSessions(of row: PlanListRow, now: Date = .now) -> [CalendarEvent] {
-        events.events(inPlan: row.id).filter {
-            $0.repeatRule == nil && $0.start > now && store.dayDigest(on: $0.start).state(of: $0) != .done
+        events.events.filter { event in
+            guard event.repeatRule == nil, event.start > now else { return false }
+            let state = store.dayDigest(on: event.start).state(of: event)
+            return event.planID == row.id ? state != .done : state == .open && isTyped(event, under: row)
         }
     }
 
+    /// 在日記裡打的段（沒有 `planID`），在清單上算在這件事底下
+    private func isTyped(_ event: CalendarEvent, under row: PlanListRow) -> Bool {
+        guard event.planID == nil else { return false }
+        let title = event.title.trimmingCharacters(in: .whitespaces)
+        return (items.file.item(matching: title)?.title ?? title) == row.title
+    }
+
     func setIcon(_ icon: PlanIcon?, for row: PlanListRow) {
+        guard row.origin == .plan else { return items.setIcon(icon, itemID: nil, name: row.title) }
         let item = items.adopt(id: row.id, title: row.title, colorHex: colorHex(of: row))
         items.setIcon(icon, itemID: item.id, name: item.title)
     }
 
     func color(of row: PlanListRow) -> String {
-        colorHex(of: row) ?? "#8E8E93"
+        // 日記裡還沒排的待辦，排進去會用第一個標籤，顏色先給它看
+        colorHex(of: row) ?? (row.origin == .journal ? events.tags.first?.colorHex : nil) ?? "#8E8E93"
     }
 
     private func colorHex(of row: PlanListRow) -> String? {

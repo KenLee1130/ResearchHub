@@ -41,6 +41,33 @@ extension FileSystemStore {
         return removingEmptyPlannedSection(lines).joined(separator: "\n")
     }
 
+    /// 同一天日記裡那行還沒排時段的待辦，就地排成這一段（標記、底下的內容都留著）。沒有那一行回 nil。
+    public nonisolated static func schedulingTodo(titled title: String, as event: CalendarEvent, in text: String) -> String? {
+        todoToSchedule(titled: title, in: text).flatMap { schedulingTodo($0, as: event, in: text) }
+    }
+
+    /// 把那行待辦連同底下的內容從這天拿走，好放到別天。
+    /// 有日期標記的（`@due`、`@from`、`@on`、`@remind`）留在原地：那是 app 照日期放的，拿走了又會補回來。
+    public nonisolated static func takingTodo(titled title: String, from text: String) -> (rest: String, block: [String])? {
+        guard let todo = todoToSchedule(titled: title, in: text),
+              todo.meta.due == nil, todo.meta.from == nil, todo.meta.onDates == nil, todo.meta.remind == nil else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        let range = todo.lineIndex...TodoTree.subtreeEnd(of: todo.lineIndex, in: lines)
+        let rest = removingEmptyPlannedSection(TodoTree.removing(range, from: lines))
+        return (rest.joined(separator: "\n"), Array(lines[range]))
+    }
+
+    /// 拿走的待辦放進另一天的規劃段，換成這一段的時間。
+    public nonisolated static func insertingTodo(_ block: [String], as event: CalendarEvent, into text: String) -> String {
+        insertingPlannedLines([retimedPlannedLine(block[0], to: event)] + block.dropFirst(), into: text)
+    }
+
+    private nonisolated static func todoToSchedule(titled title: String, in text: String) -> TodoLine? {
+        JournalDayDigest(text: text).todosToSchedule.first {
+            $0.meta.cleanText.trimmingCharacters(in: .whitespaces) == title
+        }
+    }
+
     /// 勾掉／取消勾掉某天日記的一行待辦（連同母項的勾選）。行號對不上（檔案剛被改過）回 nil。
     public nonisolated static func settingTodo(_ todo: TodoLine, done: Bool, in text: String) -> String? {
         var lines = text.components(separatedBy: "\n")

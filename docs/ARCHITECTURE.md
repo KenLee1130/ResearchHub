@@ -347,6 +347,11 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   `JournalView` 管切換：`show(_:day:)` 是唯一入口（離開日檢視先對齊、存檔；進日檢視先播種）。日記只在日檢視開在編輯器裡，
   所以改日記走 `editJournal`：開著就換編輯器的文字，否則 `FileSystemStore.rewriteJournal` 寫檔。
   顏色與圓角集中在 `Theme.swift` 的 `JournalPalette`。
+- 補（2026-12-24）：日記裡打的待辦也列在「要排的事」（`PlanListRow.Origin.journal`）。**每次從日記與事件算出來，不寫進 `plan-items.json`**，
+  所以日記改名、改時間、打勾、刪掉，清單就跟著變。沒有 `planID` 的事件照標題歸：跟清單上的事同名就算進那件事，不另列一行。
+  列的範圍是今天到畫面上最後一天、還沒做完的；重複的行程、`@every`、縮排的子項、日記沒有那一行的行程不列。
+  把還沒排的待辦拖進行事曆是**搬那一行**（`schedulingTodo(titled:)`／`takingTodo`），不多寫一行。
+  「從清單拿掉」記在 `hidden`：時段記事件 id、沒排的記標題算出來的 `journalID`。
 - 補（2026-12-24）：行程視窗的「內容」＝日記那一行底下縮排的折疊內容（`PlannedLineDetails.swift`，測試 `PlannedLineDetailsTests`）。
   打開視窗讀日記現在的內容（`editableNotes`），存檔把整份寫回同一行底下（`applyingEventEdit`／`saveEventEdit`），所以不會有第二份；
   日記裡改了折疊內容，對齊時寫回事件的 `notes`（`JournalEventSync.detailChanges`）。日記沒有那一行就不寫；
