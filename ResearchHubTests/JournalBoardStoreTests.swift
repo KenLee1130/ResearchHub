@@ -98,6 +98,46 @@ final class JournalBoardStoreTests: XCTestCase {
         XCTAssertEqual(digest.status(of: event("家教", at(9), at(10)), now: at(20)), .past, "日記沒有這一行：看不出有沒有做")
     }
 
+    func testLoggedPomodorosBelongToTheMatchingLine() {
+        let digest = JournalDayDigest(text: "- [ ] 09:00–11:00 proposal @pomo(2)\n- [ ] 14:00–16:00 proposal\n")
+        XCTAssertTrue(digest.hasLoggedPomodoros(event("proposal", at(9), at(11))))
+        XCTAssertFalse(digest.hasLoggedPomodoros(event("proposal", at(14), at(16))))
+        XCTAssertFalse(digest.hasLoggedPomodoros(event("家教", at(9), at(10))))
+    }
+
+    private func stretches(_ spans: [(Date, Date)], now: Date) -> [DateInterval] {
+        focusStretches(spans.map { FocusSpan(start: $0.0, end: $0.1, live: false) }, from: at(10), to: at(12, 30), now: now)
+    }
+
+    func testFocusStretchesFollowWhatHappenedMidway() {
+        XCTAssertEqual(stretches([(at(10, 45), at(11, 30))], now: at(11, 30)), [DateInterval(start: at(10, 45), end: at(11, 30))],
+                       "中途才開始：前面沒有")
+        XCTAssertEqual(stretches([(at(10), at(10, 48))], now: at(11, 30)), [DateInterval(start: at(10), end: at(10, 48))],
+                       "中途停下來：停下之後沒有")
+        XCTAssertEqual(stretches([(at(10), at(10, 40)), (at(10, 50), at(11, 30))], now: at(11, 30)),
+                       [DateInterval(start: at(10), end: at(11, 30))], "休息 10 分鐘不切開")
+        XCTAssertEqual(stretches([(at(10), at(10, 40)), (at(11), at(11, 30))], now: at(11, 30)).count, 2, "休息 20 分鐘就分兩段")
+    }
+
+    @MainActor
+    func testUncheckedPastSessionIsDashedEvenWithFocus() {
+        let morning = event("proposal", at(9), at(11))
+        let focus = [DateInterval(start: at(9), end: at(10))]
+        func style(_ status: PlanSessionStatus) -> SessionStyle {
+            SessionStyle(event: morning, status: status, focus: focus, items: PlanItemsFile(), tag: nil)
+        }
+        XCTAssertEqual(style(.upcoming).focus, focus, "還在進行：跑過的那段變淡")
+        XCTAssertTrue(style(.missed).tileIsDashed)
+        XCTAssertEqual(style(.missed).focus, [])
+    }
+
+    func testFocusStretchesIgnoreShortEdges() {
+        XCTAssertEqual(stretches([(at(10, 3), at(10, 50))], now: at(11)), [DateInterval(start: at(10), end: at(11))],
+                       "晚 3 分鐘開始、剛停 10 分鐘都不切開")
+        XCTAssertEqual(stretches([(at(9), at(10, 3))], now: at(12)), [], "上一件事晚 3 分鐘收尾不算")
+        XCTAssertEqual(stretches([], now: at(12)), [])
+    }
+
     func testCheckedUntimedLineWithTheSameTitleCounts() {
         let digest = JournalDayDigest(text: "- [ ] 14:00–16:00 proposal\n- [x] proposal\n")
         XCTAssertEqual(digest.state(of: event("proposal", at(14), at(16))), .done)
@@ -204,7 +244,7 @@ final class JournalBoardStoreTests: XCTestCase {
 
     private func session(_ event: CalendarEvent, _ board: Board, now: Date) -> BoardSession {
         let status = board.store.dayDigest(on: event.start).status(of: event, now: now)
-        return BoardSession(event: event, style: SessionStyle(event: event, status: status, items: board.actions.items.file, tag: nil),
+        return BoardSession(event: event, style: SessionStyle(event: event, status: status, focus: [], items: board.actions.items.file, tag: nil),
                             isReturned: false)
     }
 

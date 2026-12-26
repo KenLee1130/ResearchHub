@@ -3,7 +3,7 @@ import SwiftUI
 import AppKit
 import HubCore
 
-/// 週檢視：七天並排的時間軸。過去的時間鋪一整張斜線，重疊的行程只在重疊的那段時間變窄。
+/// 週檢視：七天並排的時間軸。底是一整張交叉斜線的網子，經過的時間變綠，重疊的行程只在重疊的那段時間變窄。
 struct WeekBoardView: View {
     let days: [BoardDay]
     let locale: Locale
@@ -81,13 +81,13 @@ struct WeekBoardView: View {
         if let layout {
             ZStack(alignment: .topTrailing) {
                 Color.clear
-                ForEach(layout.hours, id: \.self) { hour in
-                    Text(verbatim: "\(hour)")
+                ForEach(layout.hourMarks, id: \.hour) { mark in
+                    Text(verbatim: "\(mark.hour)")
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .frame(height: 14)
-                        .offset(x: -6, y: CGFloat(hour - layout.startHour) * layout.pointsPerHour - (hour == layout.startHour ? 1 : 7))
+                        .offset(x: -6, y: mark.y == 0 ? -1 : mark.y - 7)
                 }
             }
             .frame(height: layout.totalHeight)
@@ -100,17 +100,14 @@ struct WeekBoardView: View {
         let todayIndex = days.firstIndex { calendar.isDate($0.date, inSameDayAs: today) }
         return ZStack(alignment: .topLeading) {
             grid(layouts.first, width: width, height: height)
-            DiagonalHatch()
-                .clipShape(PastRegion(columns: 7, fullColumns: days.count(where: { $0.date < today }),
-                                      todayHeight: todayIndex.map { CGFloat(layouts[$0].y(for: now)) }))
-            ForEach(Array(zip(days, layouts).enumerated()), id: \.element.0.date) { i, pair in
-                dayColumn(pair.0, layout: pair.1, width: width)
-                    .offset(x: CGFloat(i) * width)
+            Trellis(past: PastRegion(columns: 7, fullColumns: days.count(where: { $0.date < today }),
+                                     todayHeight: todayIndex.map { CGFloat(layouts[$0].y(for: now)) }))
+            if let layout = layouts.first {
+                ForEach(layout.folds, id: \.self) { AxisFold(height: layout.foldHeight).offset(y: $0) }
             }
-            if let i = todayIndex, now >= layouts[i].date(at: 0), now <= layouts[i].date(at: layouts[i].totalHeight) {
-                NowLine(now: now)
-                    .frame(width: width)
-                    .offset(x: CGFloat(i) * width, y: layouts[i].y(for: now))
+            ForEach(Array(zip(days, layouts).enumerated()), id: \.element.0.date) { i, pair in
+                dayColumn(pair.0, layout: pair.1, now: now, width: width)
+                    .offset(x: CGFloat(i) * width)
             }
             if let ghost, let i = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: ghost.start) }) {
                 let top = layouts[i].y(for: ghost.start)
@@ -129,8 +126,7 @@ struct WeekBoardView: View {
         Canvas { context, size in
             guard let layout else { return }
             var lines = Path()
-            for i in 0...(layout.endHour - layout.startHour) {
-                let y = CGFloat(i) * layout.pointsPerHour
+            for y in layout.hourMarks.map(\.y) + [layout.totalHeight] {
                 lines.move(to: CGPoint(x: 0, y: y))
                 lines.addLine(to: CGPoint(x: size.width, y: y))
             }
@@ -144,11 +140,11 @@ struct WeekBoardView: View {
         .allowsHitTesting(false)
     }
 
-    private func dayColumn(_ day: BoardDay, layout: DayTimelineLayout, width: CGFloat) -> some View {
+    private func dayColumn(_ day: BoardDay, layout: DayTimelineLayout, now: Date, width: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             ForEach(layout.blocks) { block in
                 if let session = day.sessions.first(where: { $0.event.id == block.event.id }) {
-                    SessionBlock(block: block, session: session, width: width,
+                    SessionBlock(block: block, session: session, width: width, elapsed: layout.elapsedParts(of: block, focus: session.style.focus, now: now),
                                  onOpen: { onOpen(session.event) },
                                  onMove: { onMove(session, $0, $1) },
                                  onResize: { onResize(session, $0) }, onDrop: onDrop)
@@ -165,6 +161,7 @@ private struct SessionBlock: View {
     let block: DayTimelineLayout.Block
     let session: BoardSession
     let width: CGFloat
+    let elapsed: [DayTimelineLayout.ElapsedPart]
     let onOpen: () -> Void
     let onMove: (CGFloat, CGPoint) -> Void
     let onResize: (CGPoint) -> Void
@@ -176,7 +173,7 @@ private struct SessionBlock: View {
     private var draggable: Bool { block.start == block.event.start && block.end == block.event.end }
 
     var body: some View {
-        TimelineBlockView(block: block, width: width, style: session.style)
+        TimelineBlockView(block: block, width: width, style: session.style, elapsed: elapsed)
             .hoverTip(JournalFormat.tip(block.event, status: session.style.status))
             .onTapGesture(perform: onOpen)
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(PlanBoardView.space))
@@ -232,25 +229,6 @@ struct AllDayChip: View {
         }
         .buttonStyle(.plain)
         .hoverTip(JournalFormat.tip(event, status: style.status))
-    }
-}
-
-/// 「現在」的細線，時間寫在右上（跟番茄不同顏色）
-struct NowLine: View {
-    let now: Date
-
-    var body: some View {
-        Rectangle().fill(JournalPalette.now).frame(height: 1)
-            .overlay(alignment: .bottomTrailing) {
-                Text("現在 \(DayTimelineView.timeText(now))")
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(JournalPalette.now)
-                    .fixedSize()
-                    .padding(.trailing, 3)
-                    .offset(y: -2)
-            }
-            .allowsHitTesting(false)
     }
 }
 

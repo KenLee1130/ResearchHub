@@ -10,33 +10,47 @@ struct SessionStyle: Equatable {
     /// 圖示對應的名稱（清單上那件事，或行程標題）
     let name: String
     let status: PlanSessionStatus
+    /// 色塊裡要變淡的時段（到現在為止有番茄鐘的），由早到晚。過了還沒打勾的一律空的：整塊虛線框。
+    let focus: [DateInterval]
 
-    init(event: CalendarEvent, status: PlanSessionStatus, items: PlanItemsFile, tag: EventTag?) {
+    init(event: CalendarEvent, status: PlanSessionStatus, focus: [DateInterval], items: PlanItemsFile, tag: EventTag?) {
         color = items.item(event.planID).map { Color(hex: $0.colorHex) } ?? tag?.color ?? .gray
         icon = items.icon(for: event)
         name = items.name(of: event)
         self.status = status
+        self.focus = status == .missed ? [] : focus
     }
 
-    /// 色塊的底色：壓在格線上所以不透明；做完的淡一半，過了沒做的只剩虛線框
-    func fill(hovering: Bool = false) -> Color {
-        switch status {
-        case .missed: JournalPalette.grid
-        case .done: JournalPalette.grid.mix(with: color, by: 0.18)
-        case .upcoming, .past: JournalPalette.grid.mix(with: color, by: hovering ? 0.46 : 0.34)
-        }
+    /// 到現在為止有番茄鐘的時段。只在日記那一行按 ＋ 記了番茄、沒有實際紀錄的，不知道是哪一段，整段都算。
+    @MainActor
+    static func focus(of event: CalendarEvent, digest: JournalDayDigest, pomodoro: PomodoroModel, now: Date) -> [DateInterval] {
+        let recorded = pomodoro.focusStretches(during: event, now: now)
+        guard recorded.isEmpty, digest.hasLoggedPomodoros(event), event.end > event.start else { return recorded }
+        return [DateInterval(start: event.start, end: event.end)]
     }
+
+    /// 色塊的底色：壓在格線上所以不透明；做完的淡一半
+    func fill(hovering: Bool = false) -> Color {
+        JournalPalette.grid.mix(with: color, by: status == .done ? 0.18 : hovering ? 0.46 : 0.34)
+    }
+
+    /// 色塊裡已經過去的一段：有番茄鐘就變淡，沒有就只剩虛線框
+    func elapsedFill(hasFocus: Bool, hovering: Bool) -> Color {
+        hasFocus ? JournalPalette.grid.mix(with: color, by: hovering ? 0.24 : 0.16) : JournalPalette.grid
+    }
+
+    /// 還沒做完、時間已經過了
+    private var isOver: Bool { status == .missed || status == .past }
+    /// 圖示方塊要畫虛線框：過了而且沒有番茄鐘
+    var tileIsDashed: Bool { isOver && focus.isEmpty }
 
     /// 圖示方塊比色塊小，底色深一點才看得出是哪件事
     func tileFill() -> Color {
-        switch status {
-        case .missed: JournalPalette.grid
-        case .done: JournalPalette.grid.mix(with: color, by: 0.20)
-        case .upcoming, .past: JournalPalette.grid.mix(with: color, by: 0.45)
-        }
+        if tileIsDashed { return JournalPalette.grid }
+        return JournalPalette.grid.mix(with: color, by: status == .done || isOver ? 0.20 : 0.45)
     }
 
-    static let missedStroke = StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+    static let dashedStroke = StrokeStyle(lineWidth: 1.5, dash: [4, 3])
 }
 
 /// 日記檢視共用的文字格式。
@@ -56,7 +70,7 @@ enum JournalFormat {
         if !event.isAllDay { text += "，" + hours(Int(event.end.timeIntervalSince(event.start) / 60)) }
         switch status {
         case .done: text += L("，做完了")
-        case .missed: text += L("，過了沒做")
+        case .missed: text += L("，過了還沒打勾")
         case .upcoming, .past: break
         }
         return text

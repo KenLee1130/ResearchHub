@@ -108,6 +108,20 @@ enum InkPalette {
     }
 }
 
+/// logo 的兩個顏色。深綠在深色底上太暗（對比約 2:1），所以深色模式只拿它當色塊，線條和字用米白。
+enum BrandPalette {
+    static let green = Color(hex: 0x14524C)
+    static let cream = Color(hex: 0xF0EEE4)
+
+    /// 立體字的漸層：同色系，上亮下暗。深色底用提亮的綠，淺色底以 logo 綠為中心。
+    static func raised(_ scheme: ColorScheme) -> LinearGradient {
+        let colors = scheme == .dark
+            ? [Color(hex: 0xA6E6DA), Color(hex: 0x4FB3A5), Color(hex: 0x1F7A70)]
+            : [Color(hex: 0x2E8C80), green, Color(hex: 0x0D3B36)]
+        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    }
+}
+
 /// 日記三種檢視（月／週／日）共用的顏色與圓角。只在這裡定義，換 app 主題時改這一段就好。
 enum JournalPalette {
     /// 月曆格子與時間軸的底。圖案描邊、色塊都壓在它上面，所以要是不透明的實色
@@ -115,14 +129,11 @@ enum JournalPalette {
     /// 清單、日期列的底
     static let side = Color(light: 0xF4F3F7, dark: 0x121216)
     static let line = Color(light: 0xE2DEEF, dark: 0x2A2A31)
-    /// 過去時間的斜線
-    static let hatch = Color(light: 0x1B1726, dark: 0xFFFFFF, lightOpacity: 0.14, darkOpacity: 0.19)
-    /// 「現在」那條橫線（跟番茄的顏色分開）
-    static let now = Color(light: 0x1F6FD6, dark: 0x6CB2FF)
+    /// 時間軸底下的交叉斜線：還沒到的、已經過去的
+    static let trellis = Color(light: 0x1B1726, dark: 0xFFFFFF, lightOpacity: 0.10, darkOpacity: 0.13)
+    static let trellisPast = Color(light: 0x2A9485, dark: 0x4FB3A5, lightOpacity: 0.55, darkOpacity: 0.55)
     /// 番茄藤與它攀的直線：logo 的綠
     static let vine = Color(hex: 0x14524C)
-    /// 月曆小番茄的蒂頭
-    static let leaf = Color(light: 0x57A65A, dark: 0x4B9A52)
     /// 過了沒做的提醒
     static let missed = Color(light: 0xD02F4B, dark: 0xFF6B81)
 

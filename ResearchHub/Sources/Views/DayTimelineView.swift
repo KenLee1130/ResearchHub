@@ -4,14 +4,13 @@ import HubCore
 import HubStore
 import UniformTypeIdentifiers
 
-/// 日檢視左半邊的時間軸：小時數字、番茄藤、當天的色塊；過去的時間鋪斜線，藍色細線是現在。
+/// 日檢視左半邊的時間軸：小時數字、番茄藤、當天的色塊；底是交叉斜線的網子，經過的時間變綠。
 /// 日記裡還沒排時段的待辦列在最上面，拖到軸上就排成事件（並把日記那一行搬進檔首規劃段）。
 ///
 /// 範圍與座標全交給 `DayTimelineLayout`（HubCore，可測），色塊的樣子跟週檢視共用 `TimelineBlockView`。
 struct DayTimelineView: View {
     /// 蕃茄鐘紀錄與正在跑的那段 → 番茄藤
     @Environment(PomodoroModel.self) private var pomodoro
-    @AppStorage(PomodoroModel.SettingsKey.workMinutes) private var workMinutes = 25
     /// 預設範圍（設定可改）：沒有更早／更晚的事件時軸從幾點到幾點
     @AppStorage("timeline.startHour") private var defaultStartHour = 8
     @AppStorage("timeline.endHour") private var defaultEndHour = 22
@@ -52,7 +51,7 @@ struct DayTimelineView: View {
 
     /// 小時數字＋藤的寬度，與藤攀的那條直線在哪
     private static let gutter: CGFloat = 66
-    /// 小時數字的寬度；格線與斜線從這裡往右畫
+    /// 小時數字的寬度；格線與網子從這裡往右畫
     private static let hourWidth: CGFloat = 28
     private static let poleX: CGFloat = 45
 
@@ -67,7 +66,7 @@ struct DayTimelineView: View {
     private var unscheduled: [TodoLine] { unscheduledRows.map(\.todo) }
 
     var body: some View {
-        // 每分鐘重繪：現在線、斜線、空檔、正在長的藤都跟著走
+        // 每分鐘重繪：網子、空檔、正在長的藤都跟著走
         TimelineView(.periodic(from: .now, by: 60)) { context in
             VStack(spacing: 0) {
                 if !unscheduled.isEmpty {
@@ -76,11 +75,13 @@ struct DayTimelineView: View {
                 }
                 allDayRow
                 GeometryReader { geo in
+                    let spans = pomodoro.focusSpans(on: day, now: context.date)
                     let layout = DayTimelineLayout.make(
-                        day: day, events: events, availableHeight: geo.size.height - 16,
+                        day: day, events: events, focus: spans.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) },
+                        availableHeight: geo.size.height - 16,
                         rules: rules, calendar: calendar)
                     ScrollView(.vertical) {
-                        axis(layout, now: context.date, width: geo.size.width)
+                        axis(layout, spans: spans, now: context.date, width: geo.size.width)
                             .padding(.vertical, 8)
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -108,28 +109,29 @@ struct DayTimelineView: View {
 
     // MARK: - 軸
 
-    private func axis(_ layout: DayTimelineLayout, now: Date, width: CGFloat) -> some View {
+    private func axis(_ layout: DayTimelineLayout, spans: [FocusSpan], now: Date, width: CGFloat) -> some View {
         let isToday = calendar.isDateInToday(day)
         let isPast = layout.dayEnd <= now
         let blockLeft = Self.gutter
         let blockArea = max(width - blockLeft - 6, 10)
-        let spans = pomodoro.focusSpans(on: day, now: now)
 
         return ZStack(alignment: .topLeading) {
-            DiagonalHatch()
-                .clipShape(PastRegion(columns: 1, fullColumns: isPast ? 1 : 0,
-                                      todayHeight: isToday ? CGFloat(layout.y(for: now)) : nil))
+            Trellis(past: PastRegion(columns: 1, fullColumns: isPast ? 1 : 0,
+                                     todayHeight: isToday ? CGFloat(layout.y(for: now)) : nil))
                 .padding(.leading, Self.hourWidth)
+            ForEach(layout.folds, id: \.self) { y in
+                AxisFold(height: layout.foldHeight).padding(.leading, Self.hourWidth).offset(y: y)
+            }
             hourMarks(layout, width: width)
             gaps(layout, now: now, isToday: isToday, isPast: isPast)
 
             TomatoVineView(
-                plants: TomatoVine.plants(from: spans.map { .init(start: $0.start, end: $0.end, isLive: $0.live) }),
-                layout: layout, poleX: Self.poleX)
+                plants: TomatoVine.plants(from: spans.map { .init(start: $0.start, end: $0.end, isLive: $0.live, isFlow: $0.isFlow) }),
+                layout: layout, now: now, poleX: Self.poleX)
             ForEach(spans, id: \.start) { focusSpot($0, layout: layout, now: now) }
 
             ForEach(layout.blocks) { block in
-                blockView(block, layout: layout, width: blockArea)
+                blockView(block, layout: layout, now: now, width: blockArea)
                     .offset(x: blockLeft, y: block.y)
             }
 
@@ -137,10 +139,6 @@ struct DayTimelineView: View {
                 TimelineGhost(title: ghost.title, start: ghost.start, end: ghost.end)
                     .frame(width: blockArea - 4, height: max(layout.y(for: ghost.end) - layout.y(for: ghost.start) - 2, 14))
                     .offset(x: blockLeft + 2, y: layout.y(for: ghost.start) + 1)
-            }
-
-            if isToday, now >= layout.date(at: 0), now <= layout.date(at: layout.totalHeight) {
-                NowLine(now: now).offset(y: layout.y(for: now))
             }
         }
         .frame(width: width, height: layout.totalHeight, alignment: .topLeading)
@@ -168,16 +166,15 @@ struct DayTimelineView: View {
     }
 
     private func hourMarks(_ layout: DayTimelineLayout, width: CGFloat) -> some View {
-        ForEach(layout.hours, id: \.self) { hour in
-            let y = CGFloat(hour - layout.startHour) * layout.pointsPerHour
-            JournalPalette.line.frame(width: width - Self.hourWidth, height: 1).offset(x: Self.hourWidth, y: y)
+        ForEach(layout.hourMarks, id: \.hour) { mark in
+            JournalPalette.line.frame(width: width - Self.hourWidth, height: 1).offset(x: Self.hourWidth, y: mark.y)
             // 數字置中在線上；第一條貼著上緣，往下挪一點
-            Text(verbatim: "\(hour)")
+            Text(verbatim: "\(mark.hour)")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: Self.hourWidth - 5, height: 14, alignment: .trailing)
-                .offset(y: hour == layout.startHour ? y - 1 : y - 7)
+                .offset(y: mark.y == 0 ? -1 : mark.y - 7)
         }
     }
 
@@ -191,6 +188,7 @@ struct DayTimelineView: View {
                     Text(L("空檔 \(JournalFormat.hours(minutes))"))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
+                        .background(JournalPalette.grid.opacity(0.8))   // 網子不要穿過字
                         .offset(x: Self.gutter + 6, y: (layout.y(for: from) + layout.y(for: gap.end)) / 2 - 7)
                 }
             }
@@ -237,10 +235,11 @@ struct DayTimelineView: View {
         block.start == block.event.start && block.end == block.event.end
     }
 
-    private func blockView(_ block: DayTimelineLayout.Block, layout: DayTimelineLayout, width: CGFloat) -> some View {
+    private func blockView(_ block: DayTimelineLayout.Block, layout: DayTimelineLayout, now: Date, width: CGFloat) -> some View {
         let style = style(block.event)
         let draggable = canDrag(block)
-        return TimelineBlockView(block: block, width: width, style: style, detail: pomodoroText(for: block))
+        return TimelineBlockView(block: block, width: width, style: style,
+                                 elapsed: layout.elapsedParts(of: block, focus: style.focus, now: now), tomatoes: pomodoroCount(for: block))
             .opacity(blockDrag?.id == block.id ? 0.4 : 1)
             .hoverTip(JournalFormat.tip(block.event, status: style.status))
             .onTapGesture { onOpen(block.event) }
@@ -290,18 +289,18 @@ struct DayTimelineView: View {
         return nil
     }
 
-    /// 「  🍅 1/5」：日記那一行記的已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 專注分鐘）。
+    /// 「1/5」（前面畫一顆番茄）：日記那一行記的已投入幾顆（`@pomo(n)`）／這段要幾顆（長度 ÷ 一顆 30 分鐘）。
     /// 沒記就不寫：旁邊的藤已經是實際專注的紀錄，寫 0 會以為沒做。
-    private func pomodoroText(for block: DayTimelineLayout.Block) -> String {
-        guard block.minutes > 0, workMinutes > 0 else { return "" }
-        let total = Int((Double(block.minutes) / Double(workMinutes)).rounded(.up))
+    private func pomodoroCount(for block: DayTimelineLayout.Block) -> String? {
+        guard block.minutes > 0 else { return nil }
+        let total = Int((Double(block.minutes) / TomatoVine.minutesPerTomato).rounded(.up))
         let title = block.event.title.trimmingCharacters(in: .whitespaces)
         let exact = FileSystemStore.plannedCleanText(for: block.event)
         let line = todoLines.first { $0.meta.cleanText == exact } ?? todoLines.first {
             FileSystemStore.hasTimeRange($0.meta.cleanText) && $0.meta.cleanText.hasSuffix(" " + title)
         }
-        guard let done = line?.meta.pomoDone, done > 0 else { return "" }
-        return "  🍅 \(min(done, total))/\(total)"
+        guard let done = line?.meta.pomoDone, done > 0 else { return nil }
+        return "\(min(done, total))/\(total)"
     }
 
     // MARK: - 還沒排時段的待辦（拖進軸裡）

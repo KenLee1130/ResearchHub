@@ -36,15 +36,19 @@ struct TimelineBlockView: View {
     /// 這一天那一欄的寬
     let width: CGFloat
     let style: SessionStyle
-    /// 接在時間後面的字（日檢視的番茄數）
-    var detail = ""
+    /// 已經過去的部分；做完的整塊變淡，不看它
+    let elapsed: [DayTimelineLayout.ElapsedPart]
+    /// 接在時間後面的番茄數，如「1/5」（只有日檢視有）
+    var tomatoes: String?
     @State private var hovering = false
 
     var body: some View {
         let outline = TimelineBlockOutline(pieces: block.pieces)
         ZStack(alignment: .topLeading) {
             outline.fill(style.fill(hovering: hovering))
-            if style.status == .missed { outline.stroke(style.color, style: SessionStyle.missedStroke) }
+            if style.status != .done {
+                ForEach(elapsed, id: \.top) { elapsedPart($0, outline: outline) }
+            }
             text
         }
         .frame(width: width, height: max(block.height, 4), alignment: .topLeading)
@@ -55,13 +59,24 @@ struct TimelineBlockView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// 已經過去的一段：有番茄鐘變淡，沒有變虛線框
+    private func elapsedPart(_ part: DayTimelineLayout.ElapsedPart, outline: TimelineBlockOutline) -> some View {
+        ZStack {
+            outline.fill(style.elapsedFill(hasFocus: part.hasFocus, hovering: hovering))
+            if !part.hasFocus { outline.stroke(style.color, style: SessionStyle.dashedStroke) }
+        }
+        .mask(alignment: .top) {
+            Rectangle().frame(height: part.bottom - part.top).offset(y: part.top)
+        }
+    }
+
     // MARK: - 字
 
     @ViewBuilder private var text: some View {
         let start = DayTimelineView.timeText(block.start)
-        let range = DayTimelineView.rangeText(block.start, block.end) + detail
+        let range = DayTimelineView.rangeText(block.start, block.end)
         if let placed = TimelineBlockShape.text(
-            title: block.event.title, range: range, start: start,
+            title: block.event.title, range: range + (tomatoes.map { "  \u{3000}\($0)" } ?? ""), start: start,
             pieces: block.pieces, width: width, isShort: block.minutes < 30, measure: { TextWidth.of($0) }) {
             Group {
                 switch placed.style {
@@ -76,7 +91,14 @@ struct TimelineBlockView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         title.font(.system(size: 12, weight: .semibold)).lineLimit(lines)
                         if time != .none {
-                            Text(verbatim: time == .range ? range : start).font(.system(size: 11)).lineLimit(1)
+                            HStack(spacing: 3) {
+                                Text(verbatim: time == .range ? range : start)
+                                if time == .range, let tomatoes {
+                                    TomatoMark(size: 13).padding(.leading, 3)
+                                    Text(verbatim: tomatoes)
+                                }
+                            }
+                            .font(.system(size: 11)).lineLimit(1)
                         }
                     }
                 case .upright(let units):

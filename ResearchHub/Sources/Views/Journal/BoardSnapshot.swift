@@ -25,6 +25,8 @@ struct BoardDay: Identifiable {
     /// 沒排時段的待辦，沒做的在前
     let todos: [TodoLine]
     let focusMinutes: Int
+    /// 那些專注值幾顆番茄
+    let tomatoes: Double
     /// 那天更新過的筆記
     let notes: [String]
     var id: Date { date }
@@ -54,6 +56,7 @@ struct BoardSnapshot {
         }
         let days = dates.map { date in
             let digest = digest(date)
+            let focused = focus(on: date, pomodoro: pomodoro, now: now)
             return BoardDay(
                 date: date,
                 sessions: events.events(on: date).map { event in
@@ -62,11 +65,12 @@ struct BoardSnapshot {
                     return BoardSession(
                         event: event,
                         style: SessionStyle(event: event, status: own.status(of: event, now: now),
+                                            focus: SessionStyle.focus(of: event, digest: own, pomodoro: pomodoro, now: now),
                                             items: items.file, tag: events.tag(for: event.tagID)),
                         isReturned: items.file.returned.contains(event.id))
                 },
                 todos: digest.looseTodos,
-                focusMinutes: focusMinutes(on: date, pomodoro: pomodoro, now: now),
+                focusMinutes: focused.minutes, tomatoes: focused.tomatoes,
                 notes: notes[calendar.startOfDay(for: date)] ?? [])
         }
         let rows = PlanListRow.rows(file: items.file, events: events.events,
@@ -94,14 +98,16 @@ struct BoardSnapshot {
     }
 
     /// 手機和 Mac 同時開著同一段會重疊，先合併再加總
-    private static func focusMinutes(on day: Date, pomodoro: PomodoroModel, now: Date) -> Int {
+    private static func focus(on day: Date, pomodoro: PomodoroModel, now: Date) -> (minutes: Int, tomatoes: Double) {
         var end = Date.distantPast
-        var seconds = 0.0
+        var seconds = 0.0, tomatoes = 0.0
         for span in pomodoro.focusSpans(on: day, now: now) where span.end > end {
-            seconds += span.end.timeIntervalSince(max(span.start, end))
+            let start = max(span.start, end)
+            seconds += span.end.timeIntervalSince(start)
+            tomatoes += TomatoVine.Stretch(start: start, end: span.end, isFlow: span.isFlow).tomatoes
             end = span.end
         }
-        return Int(seconds / 60)
+        return (Int(seconds / 60), tomatoes)
     }
 
     func day(_ date: Date?) -> BoardDay? {

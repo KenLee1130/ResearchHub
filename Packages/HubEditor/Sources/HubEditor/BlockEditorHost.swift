@@ -123,8 +123,8 @@ public final class BlockEditorHost: NSObject, ObservableObject, WKScriptMessageH
                 self.retryCount = 0
                 self.webView.evaluateJavaScript(
                     "window.__markersEnabled = \(self.markersEnabled); "
-                    + "window.__pomoMinutes = \(pomoMinutes)")
-                self.lastMarkersSent = (self.markersEnabled, pomoMinutes)
+                    + "window.__pomoMinutes = \(self.pomoMinutes)")
+                self.lastMarkersSent = (self.markersEnabled, self.pomoMinutes)
                 if let pending = self.pendingText {
                     self.pendingText = nil
                     self.push(pending)
@@ -203,9 +203,8 @@ public final class BlockEditorHost: NSObject, ObservableObject, WKScriptMessageH
         }
     }
 
-    /// 一顆蕃茄的分鐘數（跟蕃茄鐘設定連動），給 @est 進度條換算格數；由 app 注入（設定鍵在 app）。
-    public var pomoMinutesProvider: () -> Int = { 25 }
-    private var pomoMinutes: Int { pomoMinutesProvider() }
+    /// 一顆蕃茄的分鐘數（含休息），給 @est 進度條換算格數
+    private let pomoMinutes = Int(TomatoVine.minutesPerTomato)
 
     public func pushIfNeeded(_ text: String) {
         guard text != lastTextFromJS, text != lastPushed else { return }

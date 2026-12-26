@@ -199,7 +199,7 @@ struct PlanBoardView: View {
         if !missed.isEmpty {
             let minutes = missed.reduce(0) { $0 + Int($1.event.end.timeIntervalSince($1.event.start) / 60) }
             HStack {
-                Text("這一週有 \(missed.count) 段過了還沒做（虛線），共 \(JournalFormat.hours(minutes))")
+                Text("這一週有 \(missed.count) 段過了還沒打勾，共 \(JournalFormat.hours(minutes))")
                     .font(.callout)
                 Spacer()
                 Button("全部退回左邊") { actions.returnToList(missed) }

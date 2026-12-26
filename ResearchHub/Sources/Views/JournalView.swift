@@ -351,6 +351,7 @@ struct JournalView: View {
 
     private func sessionStyle(of event: CalendarEvent, digest: JournalDayDigest) -> SessionStyle {
         SessionStyle(event: event, status: digest.status(of: event, now: .now),
+                     focus: SessionStyle.focus(of: event, digest: digest, pomodoro: pomodoro, now: .now),
                      items: planItems.file, tag: eventStore.tag(for: event.tagID))
     }
 
@@ -392,7 +393,7 @@ struct JournalView: View {
             .environment(\.locale, locale))
     }
 
-    /// 當天的時間軸：事件色塊、番茄藤、現在線、空檔；日記裡還沒排時段的待辦可拖進來排。
+    /// 當天的時間軸：事件色塊、番茄藤、空檔；日記裡還沒排時段的待辦可拖進來排。
     private var timelinePane: some View {
         let todos = dayTodoLines
         let digest = JournalDayDigest(todos)
@@ -654,7 +655,7 @@ struct JournalView: View {
     }
 
     /// 只在「今天」且日記裡有帶 @est 的待辦時顯示。
-    /// 打勾一項 → estRemaining 立刻少掉那項的估時，可對照 🍅 實跑。
+    /// 打勾一項 → estRemaining 立刻少掉那項的估時，可對照番茄鐘實跑。
     @ViewBuilder private var timeBudgetBar: some View {
         // 日記存檔（journalRevision 變）就重建，不用等每分鐘的定時重繪
         TimelineView(.periodic(from: .now, by: 60)) { _ in
@@ -664,10 +665,13 @@ struct JournalView: View {
                 let overloaded = b.estRemaining > b.leftMinutes
                 let total = max(1, b.ranMinutes + max(b.leftMinutes, b.estRemaining))
                 HStack(spacing: 8) {
-                    Text("🍅 \(h(b.ranMinutes))h ・ 還需 \(h(b.estRemaining))h / 剩 \(h(b.leftMinutes))h")
-                        .font(.caption)
-                        .foregroundStyle(overloaded ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                        .fixedSize()
+                    HStack(spacing: 4) {
+                        TomatoMark()
+                        Text("\(h(b.ranMinutes))h ・ 還需 \(h(b.estRemaining))h / 剩 \(h(b.leftMinutes))h")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(overloaded ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .fixedSize()
                     Capsule()
                         .fill(.quaternary)
                         .frame(width: 150, height: 8)

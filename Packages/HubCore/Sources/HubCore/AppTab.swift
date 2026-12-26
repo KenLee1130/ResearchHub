@@ -10,14 +10,4 @@ public enum AppTab: String, CaseIterable, Identifiable, Sendable {
     case ledger = "記帳"
 
     public var id: String { rawValue }
-
-    public var icon: String {
-        switch self {
-        case .home: return "house"
-        case .notes: return "folder"
-        case .papers: return "books.vertical"
-        case .journal: return "book"
-        case .ledger: return "creditcard"
-        }
-    }
 }
