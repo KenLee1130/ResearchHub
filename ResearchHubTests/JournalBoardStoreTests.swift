@@ -232,6 +232,103 @@ final class JournalBoardStoreTests: XCTestCase {
         XCTAssertEqual(try firstRow(board).totalMinutes, 0)
     }
 
+    // MARK: - 複製一段
+
+    func testDuplicatingKeepsTheOriginalAndAddsItsOwnLine() throws {
+        let board = try makeBoard()
+        board.actions.addItems("寫 paper")
+        board.actions.place(try firstRow(board), start: future(9), end: future(10))
+        let original = try XCTUnwrap(board.events.events.first)
+        board.actions.duplicate(original, to: .at(start: future(14), end: future(15)))
+
+        XCTAssertEqual(board.events.events.count, 2)
+        let copy = try XCTUnwrap(board.events.events.first { $0.id != original.id })
+        XCTAssertEqual(copy.start, future(14))
+        XCTAssertEqual(copy.planID, original.planID)
+        XCTAssertEqual(copy.tagID, original.tagID)
+        let journal = board.journal(future(0))
+        XCTAssertTrue(journal.contains("- [ ] 09:00–10:00 寫 paper"), journal)
+        XCTAssertTrue(journal.contains("- [ ] 14:00–15:00 寫 paper"), journal)
+        XCTAssertEqual(try firstRow(board).totalMinutes, 120, "清單的時數一起加")
+
+        // 對齊日記時兩段都認得出來
+        let synced = JournalEventSync.plan(day: future(0), text: journal, events: board.events.events, removeOrphans: true)
+        XCTAssertEqual(synced.ops, [])
+        XCTAssertEqual(synced.linked, [original.id, copy.id])
+
+        // 各自打勾
+        board.actions.setDone(copy, true)
+        XCTAssertTrue(board.journal(future(0)).contains("- [ ] 09:00–10:00 寫 paper"))
+        XCTAssertTrue(board.journal(future(0)).contains("- [x] 14:00–15:00 寫 paper"))
+        board.actions.history.undo()
+
+        board.actions.history.undo()
+        XCTAssertEqual(board.events.events.map(\.id), [original.id])
+        XCTAssertFalse(board.journal(future(0)).contains("14:00"))
+        XCTAssertTrue(board.journal(future(0)).contains("- [ ] 09:00–10:00 寫 paper"))
+    }
+
+    func testDuplicatingLeavesTheDetailsWithTheOriginal() throws {
+        let board = try makeBoard()
+        board.actions.addTodo("09:00-10:00 寫 paper", on: future(0))
+        board.store.rewriteJournal(on: future(0)) {
+            $0.replacingOccurrences(of: "寫 paper @est(1h)", with: "寫 paper @est(1h)\n  - [ ] 改摘要")
+        }
+        let original = try XCTUnwrap(board.events.events.first)
+        board.actions.duplicate(original, to: .nextDay)
+        XCTAssertTrue(board.journal(future(0)).contains("改摘要"))
+        let next = board.journal(future(0, plusDays: 4))
+        XCTAssertTrue(next.contains("- [ ] 09:00–10:00 寫 paper"), next)
+        XCTAssertFalse(next.contains("改摘要"))
+
+        board.actions.duplicate(original, to: .nextDay)
+        XCTAssertEqual(board.events.events.count, 2, "同名同時段已經有了就不再加")
+    }
+
+    func testDuplicatingToTheNextFreeSlotSkipsWhatIsTaken() throws {
+        let board = try makeBoard()
+        board.actions.addTodo("09:00-10:00 交作業", on: future(0))
+        board.actions.addTodo("10:00-12:00 讀 CFT", on: future(0))
+        let original = try XCTUnwrap(board.events.events.first { $0.title == "交作業" })
+        board.actions.duplicate(original, to: .nextFreeSlot)
+        XCTAssertEqual(board.events.events.filter { $0.title == "交作業" }.map(\.start).sorted(), [future(9), future(12)])
+    }
+
+    func testDuplicatingTodayStartsAfterNow() throws {
+        let board = try makeBoard()
+        let today = calendar.startOfDay(for: .now)
+        func time(_ h: Int, _ m: Int = 0) -> Date { calendar.date(byAdding: .minute, value: h * 60 + m, to: today)! }
+        let morning = event("寫 paper", time(9), time(10))
+        board.events.add(morning)
+        board.actions.duplicate(morning, to: .nextFreeSlot, now: time(15, 7))
+        XCTAssertEqual(board.events.events.map(\.start).max(), time(15, 15))
+    }
+
+    func testDuplicatingOntoADayWithTheSameTodoSchedulesThatLine() throws {
+        let board = try makeBoard()
+        board.actions.addTodo("09:00-10:00 買菜", on: future(0))
+        board.store.rewriteJournal(on: future(0, plusDays: 4)) { _ in "- [ ] 買菜 !high\n" }
+        board.actions.duplicate(try XCTUnwrap(board.events.events.first), to: .nextDay)
+        let next = board.journal(future(0, plusDays: 4))
+        XCTAssertEqual(next.components(separatedBy: "買菜").count, 2, next)
+        XCTAssertTrue(next.contains("- [ ] 09:00–10:00 買菜"), next)
+    }
+
+    /// 每週的規劃時段那天還沒寫進日記，先複製一段同名的進去，不能害那一次被當成刪掉
+    func testDuplicatingKeepsARepeatingPlanSessionOnThatDay() throws {
+        let board = try makeBoard()
+        var series = event("讀書", future(9), future(10), plan: UUID())
+        series.repeatRule = EventRepeat(frequency: .daily)
+        board.events.add(series)
+        board.actions.duplicate(series, to: .at(start: future(14, plusDays: 4), end: future(15, plusDays: 4)))
+        let day = future(0, plusDays: 4)
+        let journal = board.journal(day)
+        XCTAssertTrue(journal.contains("09:00–10:00 讀書"), journal)
+        XCTAssertTrue(journal.contains("14:00–15:00 讀書"), journal)
+        XCTAssertEqual(JournalEventSync.plan(day: day, text: journal, events: board.events.events, removeOrphans: true).ops, [])
+        XCTAssertNil(board.events.events.first { $0.id != series.id }?.repeatRule)
+    }
+
     // MARK: - 日記裡打的事在清單上
 
     private func rows(_ board: Board) -> [PlanListRow] {

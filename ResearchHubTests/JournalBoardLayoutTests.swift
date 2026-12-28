@@ -319,6 +319,7 @@ final class JournalBoardLayoutTests: XCTestCase {
         let busy = [event("a", at(9), at(10)), event("b", at(10, 30), at(12))]
         XCTAssertEqual(PlanPlacement.firstFreeStart(on: at(0), minutes: 60, events: busy, calendar: calendar), at(12))
         XCTAssertEqual(PlanPlacement.firstFreeStart(on: at(0), minutes: 30, events: busy, calendar: calendar), at(10))
+        XCTAssertEqual(PlanPlacement.firstFreeStart(on: at(0), minutes: 30, events: busy, earliest: at(10, 15), calendar: calendar), at(12))
     }
 
     // MARK: - 週日開頭

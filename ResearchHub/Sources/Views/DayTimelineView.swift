@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import AppKit
 import HubCore
 import HubStore
 import UniformTypeIdentifiers
@@ -31,6 +32,8 @@ struct DayTimelineView: View {
     let onSchedule: (TodoLine, Date) -> Void
     /// 色塊拖到新時段（整塊平移或拉底邊，已對齊 15 分鐘）
     let onRetime: (CalendarEvent, Date, Date) -> Void
+    /// 同一件事再排一段（按住 ⌥ 拖，或右鍵選單）
+    let onCopy: (CalendarEvent, SessionCopy) -> Void
 
     /// 正在從清單拖的那一句（`.onDrag` 時記下，`performDrop` 就不必解 NSItemProvider）
     @State private var dragging: TodoLine?
@@ -46,6 +49,8 @@ struct DayTimelineView: View {
         let id: UUID
         let kind: Kind
         var dy: CGFloat
+        /// 整塊拖的時候按著 ⌥：原本那段留著，放開多一段
+        var isCopy = false
     }
 
     private let calendar = Calendar.current
@@ -134,7 +139,7 @@ struct DayTimelineView: View {
             }
 
             if let ghost = ghost(in: layout) {
-                TimelineGhost(title: ghost.title, start: ghost.start, end: ghost.end)
+                TimelineGhost(title: ghost.title, start: ghost.start, end: ghost.end, isCopy: blockDrag?.isCopy ?? false)
                     .frame(width: blockArea - 4, height: max(layout.y(for: ghost.end) - layout.y(for: ghost.start) - 2, 14))
                     .offset(x: blockLeft + 2, y: layout.y(for: ghost.start) + 1)
             }
@@ -241,7 +246,7 @@ struct DayTimelineView: View {
         let style = style(block.event)
         let draggable = canDrag(block)
         return TimelineBlockView(block: block, width: width, style: style, detail: pomodoroText(for: block))
-            .opacity(blockDrag?.id == block.id ? 0.4 : 1)
+            .opacity(blockDrag?.id == block.id && blockDrag?.isCopy == false ? 0.4 : 1)
             .hoverTip(JournalFormat.tip(block.event, status: style.status))
             .onTapGesture { onOpen(block.event) }
             .gesture(dragGesture(block, kind: .move, layout: layout), including: draggable ? .all : .subviews)
@@ -251,6 +256,7 @@ struct DayTimelineView: View {
                         .gesture(dragGesture(block, kind: .resize, layout: layout))
                 }
             }
+            .contextMenu { if draggable { SessionCopyMenu { onCopy(block.event, $0) } } }
             .accessibilityAction { onOpen(block.event) }
     }
 
@@ -258,11 +264,19 @@ struct DayTimelineView: View {
     private func dragGesture(_ block: DayTimelineLayout.Block, kind: BlockDrag.Kind,
                              layout: DayTimelineLayout) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .global)
-            .onChanged { blockDrag = BlockDrag(id: block.id, kind: kind, dy: $0.translation.height) }
+            .onChanged {
+                blockDrag = BlockDrag(id: block.id, kind: kind, dy: $0.translation.height,
+                                      isCopy: kind == .move && NSEvent.modifierFlags.contains(.option))
+            }
             .onEnded { value in
-                let drag = BlockDrag(id: block.id, kind: kind, dy: value.translation.height)
+                // 是不是複製照最後畫出來的預覽，看到什麼就做什麼
+                let isCopy = blockDrag?.isCopy ?? false
+                let drag = BlockDrag(id: block.id, kind: kind, dy: value.translation.height, isCopy: isCopy)
                 blockDrag = nil
-                if let result = target(of: drag, block: block, layout: layout) {
+                guard let result = target(of: drag, block: block, layout: layout) else { return }
+                if isCopy {
+                    onCopy(block.event, .at(start: result.start, end: result.end))
+                } else {
                     onRetime(block.event, result.start, result.end)
                 }
             }

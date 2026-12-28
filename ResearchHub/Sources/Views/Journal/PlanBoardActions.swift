@@ -18,6 +18,16 @@ final class UndoHistory {
     func clear() { steps = [] }
 }
 
+/// 一段行程要複製到哪裡
+enum SessionCopy {
+    /// 同一天，這段之後（今天的話是現在之後）第一個放得下的空檔
+    case nextFreeSlot
+    /// 隔天同一時間
+    case nextDay
+    /// 按住 ⌥ 拖過去放開的位置
+    case at(start: Date, end: Date)
+}
+
 /// 在月曆、週曆上動一段行程：事件、那天日記的那一行、「要排的事」清單三邊一起改。
 ///
 /// 自己不存狀態，只握著三個 store。日記怎麼寫由 `editJournal` 決定：
@@ -60,6 +70,13 @@ struct PlanBoardActions {
             }
         }
 
+        let repeats = events.events(on: event.start).filter {
+            $0.repeatRule != nil && $0.planID != nil && !$0.isAllDay && $0.title == event.title
+        }
+        if !repeats.isEmpty, event.start >= Calendar.current.startOfDay(for: .now) {
+            editJournal(event.start) { FileSystemStore.seedingOccurrences(repeats, in: $0) }
+        }
+
         events.add(event)
         if let todoDay, Calendar.current.isDate(todoDay, inSameDayAs: event.start) {
             edit(event.start) {
@@ -92,6 +109,42 @@ struct PlanBoardActions {
                         : JournalEventSync.unscheduling(event, in: text)
                 }
             }
+        }
+    }
+
+    /// 同一件事再排一段：名稱、長度、標籤、屬於哪件事都一樣，另外算一段（自己打勾、自己改時間）。
+    /// 底下寫的內容留在原本那段，不然同樣的細項會有兩份。重複的行程只複製這一次。
+    func duplicate(_ source: CalendarEvent, to target: SessionCopy, now: Date = .now) {
+        guard let (start, end) = range(of: source, copiedTo: target, now: now),
+              // 同名、同時段已經有一段：日記裡會是同一行，分不出兩段
+              !events.events(on: start).contains(where: { $0.title == source.title && $0.start == start && $0.end == end })
+        else { return }
+        let before = items.file
+        let copy = CalendarEvent(title: source.title, isAllDay: false, start: start, end: end,
+                                 tagID: source.tagID, planID: source.planID, planTitle: source.planTitle)
+        if let item = source.planID { items.consumeRedo(item) }
+        let title = source.title.trimmingCharacters(in: .whitespaces)
+        let isWritten = store.dayDigest(on: start).todosToSchedule.contains {
+            $0.meta.cleanText.trimmingCharacters(in: .whitespaces) == title
+        }
+        let takeBack = place(copy, takingTodoFrom: isWritten ? start : nil)
+        history.record { takeBack(); items.restore(before) }
+    }
+
+    private func range(of source: CalendarEvent, copiedTo target: SessionCopy, now: Date) -> (start: Date, end: Date)? {
+        let duration = source.end.timeIntervalSince(source.start)
+        switch target {
+        case .at(let start, let end):
+            return (start, end)
+        case .nextDay:
+            return Calendar.current.date(byAdding: .day, value: 1, to: source.start).map { ($0, $0.addingTimeInterval(duration)) }
+        case .nextFreeSlot:
+            let quarter = 15.0 * 60
+            let nextQuarter = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / quarter).rounded(.up) * quarter)
+            let earliest = Calendar.current.isDate(source.start, inSameDayAs: now) ? max(source.end, nextQuarter) : source.end
+            let start = PlanPlacement.firstFreeStart(on: source.start, minutes: Int(duration / 60),
+                                                     events: events.events(on: source.start), earliest: earliest)
+            return (start, start.addingTimeInterval(duration))
         }
     }
 

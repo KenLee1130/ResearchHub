@@ -6105,6 +6105,36 @@
           }
         }
       }
+    },
+    "按住 ⌥ 拖曳也能複製": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also hold ⌥ and drag to copy"
+          }
+        }
+      }
+    },
+    "複製到這天的下一個空檔": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy to the next free slot this day"
+          }
+        }
+      }
+    },
+    "複製到隔天同一時間": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy to the same time next day"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

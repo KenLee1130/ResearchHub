@@ -15,6 +15,7 @@ struct MonthBoardView: View {
     let onTapDay: (Date) -> Void
     let onDragSession: (BoardSession, CGPoint) -> Void
     let onDrop: () -> Void
+    let onCopy: (BoardSession, SessionCopy) -> Void
 
     private static let minRowHeight: CGFloat = 112
     private let calendar = Calendar.current
@@ -83,6 +84,7 @@ struct MonthBoardView: View {
                             .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(PlanBoardView.space))
                                 .onChanged { onDragSession(session, $0.location) }
                                 .onEnded { _ in onDrop() })
+                            .contextMenu { if session.event.isWithinOneDay { SessionCopyMenu { onCopy(session, $0) } } }
                     }
                 }
             }

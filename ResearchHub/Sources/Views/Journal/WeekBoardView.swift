@@ -17,6 +17,7 @@ struct WeekBoardView: View {
     let onMove: (BoardSession, CGFloat, CGPoint) -> Void
     let onResize: (BoardSession, CGPoint) -> Void
     let onDrop: () -> Void
+    let onCopy: (BoardSession, SessionCopy) -> Void
 
     @AppStorage("timeline.startHour") private var defaultStartHour = 8
     @AppStorage("timeline.endHour") private var defaultEndHour = 22
@@ -114,7 +115,7 @@ struct WeekBoardView: View {
             }
             if let ghost, let i = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: ghost.start) }) {
                 let top = layouts[i].y(for: ghost.start)
-                TimelineGhost(title: ghost.title, start: ghost.start, end: ghost.end)
+                TimelineGhost(title: ghost.title, start: ghost.start, end: ghost.end, isCopy: ghost.isCopy)
                     .frame(width: width - 4, height: max(layouts[i].y(for: ghost.end) - top - 2, 14))
                     .offset(x: CGFloat(i) * width + 2, y: top + 1)
             }
@@ -151,7 +152,8 @@ struct WeekBoardView: View {
                     SessionBlock(block: block, session: session, width: width,
                                  onOpen: { onOpen(session.event) },
                                  onMove: { onMove(session, $0, $1) },
-                                 onResize: { onResize(session, $0) }, onDrop: onDrop)
+                                 onResize: { onResize(session, $0) }, onDrop: onDrop,
+                                 onCopy: { onCopy(session, $0) })
                         .offset(y: block.y)
                 }
             }
@@ -169,6 +171,7 @@ private struct SessionBlock: View {
     let onMove: (CGFloat, CGPoint) -> Void
     let onResize: (CGPoint) -> Void
     let onDrop: () -> Void
+    let onCopy: (SessionCopy) -> Void
     /// 色塊頂端在板子座標裡的位置：算抓在離頂端多遠的地方
     @State private var top: CGFloat = 0
 
@@ -190,6 +193,7 @@ private struct SessionBlock: View {
                             .onEnded { _ in onDrop() })
                 }
             }
+            .contextMenu { if draggable { SessionCopyMenu(onCopy: onCopy) } }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(PlanBoardView.space)).minY } action: { top = $0 }
     }
 }

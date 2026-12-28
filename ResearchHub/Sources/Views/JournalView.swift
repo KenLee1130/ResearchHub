@@ -403,7 +403,11 @@ struct JournalView: View {
             style: { sessionStyle(of: $0, digest: digest) },
             onOpen: openEvent,
             onSchedule: scheduleTodo,
-            onRetime: retimeEvent)
+            onRetime: retimeEvent,
+            onCopy: { event, target in
+                boardActions.duplicate(event, to: target)
+                history.clear()   // 日檢視沒有「復原」；之後在日記裡改的東西會讓反動作對不上
+            })
     }
 
     /// 時間軸上拖色塊改了時段：事件改時間，日記裡對應的規劃行跟著改（不然日記 → 行事曆的對齊會把它拉回去）。

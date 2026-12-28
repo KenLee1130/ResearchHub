@@ -123,15 +123,33 @@ enum TextWidth {
     }
 }
 
+/// 色塊與月曆圖示的右鍵選單：同一件事再排一段。
+struct SessionCopyMenu: View {
+    let onCopy: (SessionCopy) -> Void
+
+    var body: some View {
+        Section("按住 ⌥ 拖曳也能複製") {
+            Button("複製到這天的下一個空檔") { onCopy(.nextFreeSlot) }
+            Button("複製到隔天同一時間") { onCopy(.nextDay) }
+        }
+    }
+}
+
 /// 拖曳時的落點預覽
 struct TimelineGhost: View {
     let title: String
     let start: Date
     let end: Date
+    /// 按著 ⌥：放開是多一段，原本那段留著
+    var isCopy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: DayTimelineView.rangeText(start, end)).font(.system(size: 11)).monospacedDigit()
+            HStack(spacing: 4) {
+                if isCopy { Image(systemName: "plus.square.on.square").accessibilityLabel(Text("複製")) }
+                Text(verbatim: DayTimelineView.rangeText(start, end)).monospacedDigit()
+            }
+            .font(.system(size: 11))
             Text(verbatim: title).font(.system(size: 12, weight: .semibold))
         }
         .lineLimit(1)

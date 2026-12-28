@@ -37,7 +37,7 @@ final class JournalSnapshotTests: XCTestCase {
         let timeline = DayTimelineView(
             day: day, events: sample.events.events(on: day), todoLines: todos,
             style: { SessionStyle(event: $0, status: digest.status(of: $0, now: .now), items: sample.items.file, tag: nil) },
-            onOpen: { _ in }, onSchedule: { _, _ in }, onRetime: { _, _, _ in })
+            onOpen: { _ in }, onSchedule: { _, _ in }, onRetime: { _, _, _ in }, onCopy: { _, _ in })
         for dark in [true, false] {
             try snapshot(timeline.environment(sample.pomodoro), dark ? "day" : "day-light", dark: dark,
                          size: CGSize(width: 420, height: 860))

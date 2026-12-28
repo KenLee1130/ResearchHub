@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import AppKit
 import Combine
 import HubCore
 import HubStore
@@ -19,6 +20,7 @@ struct BoardDrag {
         let title: String
         let start: Date
         let end: Date
+        var isCopy = false
     }
 
     let payload: Payload
@@ -27,6 +29,8 @@ struct BoardDrag {
     var ghost: Ghost?
     /// 在左邊清單上放開＝收回去
     var isOverList = false
+    /// 拖一段行程時按著 ⌥：原本那段留著，放開多一段
+    var isCopy = false
 
     var title: String {
         switch payload {
@@ -171,14 +175,14 @@ struct PlanBoardView: View {
                 highlighted: drag?.ghost.map(\.start) ?? previewDay,
                 onTapDay: tapDay,
                 onDragSession: { session, location in update(.session(session, grab: 0), at: location) },
-                onDrop: drop)
+                onDrop: drop, onCopy: { actions.duplicate($0.event, to: $1) })
         case .week:
             WeekBoardView(
                 days: snapshot.days, locale: locale, geometry: geometry, ghost: drag?.ghost,
                 onOpen: onOpenEvent, onTapBoard: tapTimeline,
                 onMove: { session, grab, location in update(.session(session, grab: grab), at: location) },
                 onResize: { session, location in update(.resize(session), at: location) },
-                onDrop: drop)
+                onDrop: drop, onCopy: { actions.duplicate($0.event, to: $1) })
         }
     }
 
@@ -241,15 +245,19 @@ struct PlanBoardView: View {
     private func update(_ payload: BoardDrag.Payload, at location: CGPoint) {
         previewDay = nil
         var next = BoardDrag(payload: payload, location: location)
-        next.ghost = ghost(for: payload, title: next.title, at: location)
-        if next.ghost == nil, case .session(let session, _) = payload, location.x < Self.listWidth {
+        if case .session(let session, _) = payload {
+            next.isCopy = session.event.isWithinOneDay && NSEvent.modifierFlags.contains(.option)
+        }
+        next.ghost = ghost(for: payload, title: next.title, at: location, isCopy: next.isCopy)
+        next.ghost?.isCopy = next.isCopy
+        if next.ghost == nil, !next.isCopy, case .session(let session, _) = payload, location.x < Self.listWidth {
             next.isOverList = actions.canReturn(session)
         }
         drag = next
     }
 
     /// 在這裡放開會排在什麼時候
-    private func ghost(for payload: BoardDrag.Payload, title: String, at location: CGPoint) -> BoardDrag.Ghost? {
+    private func ghost(for payload: BoardDrag.Payload, title: String, at location: CGPoint, isCopy: Bool) -> BoardDrag.Ghost? {
         switch payload {
         case .item:
             if scale == .week {
@@ -267,13 +275,13 @@ struct PlanBoardView: View {
             let duration = event.end.timeIntervalSince(event.start)
             if scale == .week {
                 guard let hit = geometry.timeline(at: location) else { return nil }
-                // 重複的行程只能改時刻，不能搬到別天：留在自己那一欄
-                let layout = event.repeatRule == nil ? hit.layout
+                // 重複的行程只能改時刻，不能搬到別天：留在自己那一欄（複製的是單獨一段，不受限）
+                let layout = event.repeatRule == nil || isCopy ? hit.layout
                     : geometry.layouts.first { calendar.isDate($0.day, inSameDayAs: event.start) } ?? hit.layout
                 let slot = layout.slot(at: hit.y - grab, minutes: Int(duration / 60))
                 return .init(title: title, start: slot.start, end: slot.end)
             }
-            guard event.repeatRule == nil, let date = geometry.date(at: location) else { return nil }
+            guard event.repeatRule == nil || isCopy, let date = geometry.date(at: location) else { return nil }
             let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: event.start), to: date).day ?? 0
             guard let start = calendar.date(byAdding: .day, value: offset, to: event.start) else { return nil }
             return .init(title: title, start: start, end: start.addingTimeInterval(duration))
@@ -292,6 +300,8 @@ struct PlanBoardView: View {
         guard let ghost = done.ghost else { return }
         switch done.payload {
         case .item(let row): place(row, start: ghost.start, end: ghost.end)
+        case .session(let session, _) where done.isCopy:
+            actions.duplicate(session.event, to: .at(start: ghost.start, end: ghost.end))
         case .session(let session, _), .resize(let session): actions.move(session.event, start: ghost.start, end: ghost.end)
         }
     }
@@ -299,17 +309,20 @@ struct PlanBoardView: View {
     /// 跟著滑鼠的小標籤（週檢視已經有落點預覽就不用）
     @ViewBuilder private var flyingLabel: some View {
         if let drag, scale == .month || drag.ghost == nil {
-            Text(verbatim: drag.title)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Color.accentColor, in: JournalPalette.rounded(7))
-                .frame(maxWidth: 220)
-                .fixedSize()
-                .position(x: drag.location.x + 40, y: drag.location.y + 22)
-                .allowsHitTesting(false)
+            HStack(spacing: 4) {
+                if drag.isCopy { Image(systemName: "plus.square.on.square").accessibilityLabel(Text("複製")) }
+                Text(verbatim: drag.title)
+            }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Color.accentColor, in: JournalPalette.rounded(7))
+            .frame(maxWidth: 220)
+            .fixedSize()
+            .position(x: drag.location.x + 40, y: drag.location.y + 22)
+            .allowsHitTesting(false)
         }
     }
 

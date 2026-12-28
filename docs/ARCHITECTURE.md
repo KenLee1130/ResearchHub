@@ -347,6 +347,10 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   `JournalView` 管切換：`show(_:day:)` 是唯一入口（離開日檢視先對齊、存檔；進日檢視先播種）。日記只在日檢視開在編輯器裡，
   所以改日記走 `editJournal`：開著就換編輯器的文字，否則 `FileSystemStore.rewriteJournal` 寫檔。
   顏色與圓角集中在 `Theme.swift` 的 `JournalPalette`。
+- 補（2026-12-29）：同一件事再排一段。按住 ⌥ 拖色塊（月檢視拖圖示），或右鍵「複製到這天的下一個空檔／隔天同一時間」，
+  都走 `PlanBoardActions.duplicate`：新事件沿用名稱、長度、標籤、`planID`，日記多一行自己的待辦，細項不複製。
+  同名、同時段已經有一段就不做（日記裡會是同一行）。那天有「規劃」的重複時段同名時，先補它那一行（`seedingOccurrences`），
+  不然對齊會以為那一次被刪了。
 - 補（2026-12-24）：日記裡打的待辦也列在「要排的事」（`PlanListRow.Origin.journal`）。**每次從日記與事件算出來，不寫進 `plan-items.json`**，
   所以日記改名、改時間、打勾、刪掉，清單就跟著變。沒有 `planID` 的事件照標題歸：跟清單上的事同名就算進那件事，不另列一行。
   列的範圍是今天到畫面上最後一天、還沒做完的；重複的行程、`@every`、縮排的子項、日記沒有那一行的行程不列。

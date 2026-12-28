@@ -68,6 +68,16 @@ extension FileSystemStore {
         }
     }
 
+    /// 要在某天多寫一行同名的時段之前，先把那天「規劃」的重複時段補進來。
+    /// 打開那天時，有同名的行就不會補重複時段（`seedingRepeatedPlans`），對齊時又會以為那一次被刪掉而跳過。
+    public nonisolated static func seedingOccurrences(_ occurrences: [CalendarEvent], in text: String) -> String {
+        let written = Set(text.components(separatedBy: "\n").compactMap { line in
+            TodoTree.body(of: line).map { TodoMeta.parse($0).cleanText.trimmingCharacters(in: .whitespaces) }
+        })
+        let missing = occurrences.filter { !written.contains(plannedCleanText(for: $0)) }
+        return missing.isEmpty ? text : insertingPlannedLines(missing.map { plannedLine(for: $0) }, into: text)
+    }
+
     /// 勾掉／取消勾掉某天日記的一行待辦（連同母項的勾選）。行號對不上（檔案剛被改過）回 nil。
     public nonisolated static func settingTodo(_ todo: TodoLine, done: Bool, in text: String) -> String? {
         var lines = text.components(separatedBy: "\n")

@@ -238,13 +238,13 @@ public struct PlanListRow: Identifiable, Equatable, Sendable {
 }
 
 public enum PlanPlacement {
-    /// 月檢視把一件事放到某一天：那天 9 點以後第一個放得下的空位（都滿了就放在當天最後）。
-    public static func firstFreeStart(on day: Date, minutes: Int, events: [CalendarEvent],
+    /// 那天 9 點以後（或 `earliest` 以後）第一個放得下的空位；都滿了就放在當天最後。
+    public static func firstFreeStart(on day: Date, minutes: Int, events: [CalendarEvent], earliest: Date? = nil,
                                       calendar: Calendar = .current) -> Date {
         let dayStart = calendar.startOfDay(for: day)
         func at(_ m: Int) -> Date { calendar.date(byAdding: .minute, value: m, to: dayStart) ?? dayStart }
         let length = Double(minutes) * 60
-        var start = at(9 * 60)
+        var start = earliest ?? at(9 * 60)
         for event in events.filter({ !$0.isAllDay }).sorted(by: { $0.start < $1.start })
         where event.start < start.addingTimeInterval(length) && event.end > start {
             start = event.end
