@@ -36,7 +36,20 @@ enum JarFormat {
         return f.string(from: date)
     }
 
-    /// 固定支出那一列的小字：每月 n 號・從哪罐・本月已繳／還沒繳・到期或下次
+    /// 日期：今年的只寫月日，別年的帶年份
+    static func shortDay(_ date: Date, now: Date) -> String {
+        Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
+            ? date.formatted(.dateTime.month().day())
+            : date.formatted(.dateTime.year().month().day())
+    }
+
+    /// 還沒打勾的排前面，打了勾的沉到下面（同一組維持原本順序）
+    static func fixedSorted(_ items: [JarFixed], now: Date) -> [JarFixed] {
+        let paid = items.map { $0.currentPeriod(now)?.isPaid == true }
+        return zip(items, paid).filter { !$0.1 }.map(\.0) + zip(items, paid).filter { $0.1 }.map(\.0)
+    }
+
+    /// 固定支出那一列的小字：多久一次・從哪罐・圓圈那一期的狀態・到期或下次
     static func fixedSchedule(_ f: JarFixed, now: Date) -> String {
         var parts: [String] = []
         switch f.everyMonths {
@@ -47,12 +60,22 @@ enum JarFormat {
         default: parts.append(L("每 \(f.everyMonths) 個月的 \(f.day) 號"))
         }
         if f.jar != .need { parts.append(L("從\(f.jar.title)罐")) }
-        if f.isPaidThisMonth(now) == true { parts.append(L("本月已繳")) }
-        if f.isOverdueThisMonth(now) { parts.append(L("已過扣款日，還沒繳")) }
+        let period = f.currentPeriod(now)
+        if let period {
+            let day = shortDay(period.date, now: now)
+            if period.isPaid {
+                let thisMonth = Calendar.current.isDate(period.date, equalTo: now, toGranularity: .month)
+                parts.append(thisMonth ? L("本月已繳") : L("已先繳 \(day)"))
+            } else if period.date <= now {
+                parts.append(L("\(day)那期還沒打勾"))
+            } else {
+                parts.append(L("下次 \(day)"))
+            }
+        }
         if let end = f.end {
             parts.append(f.isActive(on: now) ? L("到 \(dayText(end))") : L("已到期"))
-        } else if let next = f.nextCharge(after: now) {
-            parts.append(L("下次 \(next.formatted(.dateTime.month().day()))"))
+        } else if period?.isPaid == true, let next = f.nextCharge(after: now) {
+            parts.append(L("下次 \(shortDay(next, now: now))"))
         }
         return parts.joined(separator: "・")
     }

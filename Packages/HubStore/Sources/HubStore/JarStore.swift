@@ -86,16 +86,28 @@ public final class JarStore {
     public func upsertFixed(_ item: JarFixed) {
         mutate { book in
             if let i = book.fixed.firstIndex(where: { $0.id == item.id }) { book.fixed[i] = item }
-            else { book.fixed.append(item) }
+            else {
+                var new = item
+                new.tickedSince = new.tickedSince ?? .now   // 新增以前的期數不追著要打勾
+                book.fixed.append(new)
+            }
         }
     }
 
-    /// 這個月那一期打勾／取消打勾（扣款日前打勾 = 先繳；扣款日後取消 = 其實還沒繳，先不扣）
-    public func togglePaidThisMonth(_ id: UUID, now: Date = .now) {
+    /// 切換圓圈那一期（`JarFixed.currentPeriod`）的打勾：打勾從罐子扣，取消就加回去
+    public func togglePaid(_ id: UUID, now: Date = .now) {
         mutate { book in
             guard let i = book.fixed.firstIndex(where: { $0.id == id }),
-                  let paid = book.fixed[i].isPaidThisMonth(now) else { return }
-            book.fixed[i].setPaidThisMonth(!paid, now: now)
+                  let period = book.fixed[i].currentPeriod(now) else { return }
+            book.fixed[i].setPaid(!period.isPaid, period: period.date, now: now)
+        }
+    }
+
+    /// 取消某一期的打勾（圓圈已經換到下一期、但發現勾錯時）
+    public func untick(_ id: UUID, period: Date, now: Date = .now) {
+        mutate { book in
+            guard let i = book.fixed.firstIndex(where: { $0.id == id }) else { return }
+            book.fixed[i].setPaid(false, period: period, now: now)
         }
     }
 
@@ -203,7 +215,7 @@ public final class JarStore {
             if let date = f.date(from: s) { return date }
             throw DecodingError.dataCorruptedError(in: c, debugDescription: "bad date \(s)")
         }
-        return try? decoder.decode(JarBook.self, from: data)
+        return (try? decoder.decode(JarBook.self, from: data))?.recordingAutomaticCharges()
     }
 
     public nonisolated static func encode(_ book: JarBook) -> Data? {

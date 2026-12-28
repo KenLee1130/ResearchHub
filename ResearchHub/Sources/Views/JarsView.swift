@@ -316,8 +316,8 @@ struct JarsView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 4) {
-                            // 這個月還沒繳的排前面，繳了的（劃掉）沉到下面
-                            ForEach(book.fixed.sorted { ($0.isPaidThisMonth(now) == true ? 1 : 0) < ($1.isPaidThisMonth(now) == true ? 1 : 0) }) { f in
+                            // 還沒打勾的排前面，打了勾的（劃掉）沉到下面
+                            ForEach(JarFormat.fixedSorted(book.fixed, now: now)) { f in
                                 fixedRow(f, now: now)
                             }
                         }
@@ -330,26 +330,27 @@ struct JarsView: View {
 
     private func fixedRow(_ f: JarFixed, now: Date) -> some View {
         let active = f.isActive(on: now)
-        let paid = f.isPaidThisMonth(now)        // nil = 這個月不用繳
-        let overdue = f.isOverdueThisMonth(now)  // 扣款日過了但取消了打勾
-        let struck = paid == true
+        let period = f.currentPeriod(now)        // nil = 已到期，沒有要繳的了
+        let overdue = period?.isLate == true
+        let struck = period?.isPaid == true
         return HStack(spacing: 8) {
-            if let paid {
+            if let period {
+                let paid = period.isPaid
+                let day = JarFormat.shortDay(period.date, now: now)
                 Button {
-                    jars.togglePaidThisMonth(f.id, now: now)
+                    jars.togglePaid(f.id, now: now)
                 } label: {
                     Image(systemName: paid ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 15))
                         .foregroundStyle(paid ? AnyShapeStyle(f.jar.deep) : AnyShapeStyle(f.jar.deep.opacity(0.7)))
                 }
                 .buttonStyle(.plain)
-                .help(paid ? "取消打勾：這個月其實還沒繳（先不從罐子扣）"
-                           : (overdue ? "繳了就打勾（從罐子扣）" : "這個月已經先繳了（從罐子扣）"))
+                .help(paid ? "取消 \(day)那期的打勾（錢加回罐子）" : "繳了 \(day)那期就打勾（從罐子扣）")
             } else {
                 Image(systemName: "circle.dashed")
                     .font(.system(size: 15))
                     .foregroundStyle(.quaternary)
-                    .help("這個月不用繳")
+                    .help("已到期，不用再繳")
             }
             Button {
                 editingFixed = f
@@ -381,6 +382,11 @@ struct JarsView: View {
         .padding(.vertical, 4)
         .jarRowTint(f.jar, faded: struck || !active)
         .modifier(HoverRow())
+        .contextMenu {
+            if let last = f.lastTickedDate() {
+                Button("取消 \(JarFormat.shortDay(last, now: now))那期的打勾") { jars.untick(f.id, period: last) }
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: struck)
     }
 
@@ -790,6 +796,8 @@ private struct FixedEditorSheet: View {
                 Button("取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("儲存") {
+                    // 日期、幾號這些欄位離開焦點才寫回；先收掉焦點，打完字直接按儲存才不會漏掉
+                    NSApp.keyWindow?.makeFirstResponder(nil)
                     var saved = item
                     saved.amount = amount ?? 0
                     saved.day = min(max(saved.day, 1), 31)

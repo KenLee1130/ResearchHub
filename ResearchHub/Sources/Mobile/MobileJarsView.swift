@@ -271,7 +271,7 @@ struct MobileJarsView: View {
                 } else {
                     Text("每月合計 \(JarFormat.money(book.monthlyFixed(on: now)))（必要罐）")
                         .font(.caption).foregroundStyle(.secondary)
-                    ForEach(book.fixed.sorted { ($0.isPaidThisMonth(now) == true ? 1 : 0) < ($1.isPaidThisMonth(now) == true ? 1 : 0) }) { f in
+                    ForEach(JarFormat.fixedSorted(book.fixed, now: now)) { f in
                         fixedRow(f, now: now)
                     }
                 }
@@ -282,13 +282,14 @@ struct MobileJarsView: View {
 
     private func fixedRow(_ f: JarFixed, now: Date) -> some View {
         let active = f.isActive(on: now)
-        let paid = f.isPaidThisMonth(now)
-        let overdue = f.isOverdueThisMonth(now)
-        let struck = paid == true
+        let period = f.currentPeriod(now)   // nil = 已到期，沒有要繳的了
+        let overdue = period?.isLate == true
+        let struck = period?.isPaid == true
         return HStack(spacing: 10) {
-            if let paid {
+            if let period {
+                let paid = period.isPaid
                 Button {
-                    jars.togglePaidThisMonth(f.id, now: now)
+                    jars.togglePaid(f.id, now: now)
                 } label: {
                     Image(systemName: paid ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
@@ -297,13 +298,13 @@ struct MobileJarsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(paid ? "本月已繳" : "本月還沒繳"))
+                .accessibilityLabel(Text(paid ? "已繳" : "還沒繳"))
             } else {
                 Image(systemName: "circle.dashed")
                     .font(.title3)
                     .foregroundStyle(.quaternary)
                     .frame(width: 32, height: 32)
-                    .accessibilityLabel(Text("這個月不用繳"))
+                    .accessibilityLabel(Text("已到期，不用再繳"))
             }
             Button {
                 sheet = .fixed(f, isNew: false)
@@ -333,6 +334,11 @@ struct MobileJarsView: View {
         .padding(.trailing, 6)
         .padding(.vertical, 2)
         .jarRowTint(f.jar, faded: struck || !active)
+        .contextMenu {
+            if let last = f.lastTickedDate() {
+                Button("取消 \(JarFormat.shortDay(last, now: now))那期的打勾") { jars.untick(f.id, period: last) }
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: struck)
     }
 
