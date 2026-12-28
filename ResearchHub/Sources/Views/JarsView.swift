@@ -264,9 +264,14 @@ struct JarsView: View {
                     } onInvest: { name, amount, note, date in
                         store.appendJournalLine(BuyParser.line(amount: amount, name: name, date: date,
                                                                note: note, on: .now), on: .now)
+                        recordsTab = "invest"   // 剛記的那筆馬上看得到
                         reloadSpends()
                     } onSetInvestTarget: { target in
                         jars.setInvestMonthlyTarget(target)
+                    } onOpenJournal: { day in
+                        openJournal(day)
+                    } onDeleteInvestment: { id in
+                        jars.deleteInvestment(id)
                     }
                 }
                 // 說明區吃掉剩下的高度、超出的裁掉：四張卡的外框永遠跟那一排一樣高，不會被某一罐的字撐歪
@@ -818,6 +823,8 @@ private struct JarSpendPopover: View {
     let onMove: (JarKind, Double, String) -> Void
     var onInvest: (String, Double, String, Date) -> Void = { _, _, _, _ in }
     var onSetInvestTarget: (Double?) -> Void = { _ in }
+    var onOpenJournal: (Date) -> Void = { _ in }
+    var onDeleteInvestment: (UUID) -> Void = { _ in }
 
     private enum Mode: Hashable { case spend, invest, move }
 
@@ -870,6 +877,7 @@ private struct JarSpendPopover: View {
                 Button(mode == .move ? "挪過去" : "記下", action: commit).keyboardShortcut(.defaultAction)
             }
             if mode == .invest { investTargetSection }
+            if kind == .invest { investHistorySection }
         }
         .padding(14)
         .frame(width: 320)
@@ -964,6 +972,25 @@ private struct JarSpendPopover: View {
             Text("空白＝每個月的目標就是那個月收入分到投資罐的錢。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// 買過什麼：新的在上，超過高度就捲動；點一筆跳到那天的日記
+    @ViewBuilder
+    private var investHistorySection: some View {
+        if !book.purchases(journal: purchases).isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Divider()
+                Text("投資紀錄").font(.caption)
+                ScrollView {
+                    PurchaseList(book: book, purchases: purchases, onOpen: { day in
+                        dismiss()
+                        onOpenJournal(day)
+                    }, onDeleteBookEntry: onDeleteInvestment)
+                }
+                .frame(maxHeight: 170)
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

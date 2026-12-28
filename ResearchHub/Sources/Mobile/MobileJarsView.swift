@@ -453,8 +453,11 @@ struct MobileJarsView: View {
                 } onInvest: { name, amount, note, date in
                     store.appendJournalLine(BuyParser.line(amount: amount, name: name, date: date,
                                                            note: note, on: .now), on: .now)
+                    recordsTab = "invest"   // 剛記的那筆馬上看得到
                     reloadSpends()
                 } onSetInvestTarget: { jars.setInvestMonthlyTarget($0) }
+                onOpenJournal: { nav.showDay($0) }
+                onDeleteInvestment: { jars.deleteInvestment($0) }
             case .amount(let k):
                 let balance = book.balances(asOf: .now, spends: spends)[k] ?? 0
                 MobileJarAmountSheet(kind: k, balance: balance, stages: book.stages(for: k)) { value in
@@ -642,6 +645,8 @@ private struct MobileJarActionSheet: View {
     let onMove: (JarKind, Double, String) -> Void
     let onInvest: (String, Double, String, Date) -> Void
     let onSetInvestTarget: (Double?) -> Void
+    let onOpenJournal: (Date) -> Void
+    let onDeleteInvestment: (UUID) -> Void
 
     private enum Mode: Hashable { case spend, invest, move }
 
@@ -691,6 +696,7 @@ private struct MobileJarActionSheet: View {
                     Text(error).foregroundStyle(.red)
                 }
                 if mode == .invest { investTargetSection }
+                if kind == .invest { investHistorySection }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -790,6 +796,19 @@ private struct MobileJarActionSheet: View {
             Text("每月目標")
         } footer: {
             Text("空白＝每個月的目標就是那個月收入分到投資罐的錢。")
+        }
+    }
+
+    /// 買過什麼：新的在上；點一筆關掉表單、打開那天的日記
+    @ViewBuilder
+    private var investHistorySection: some View {
+        if !book.purchases(journal: purchases).isEmpty {
+            Section("投資紀錄") {
+                PurchaseList(book: book, purchases: purchases, limit: 5, onOpen: { day in
+                    dismiss()
+                    onOpenJournal(day)
+                }, onDeleteBookEntry: onDeleteInvestment)
+            }
         }
     }
 

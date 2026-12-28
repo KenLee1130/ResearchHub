@@ -354,6 +354,7 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   `investLayers` 把投資罐水位分成「已買」（不透明，`startedAt`～今天的購買）與「還沒買」（半透明，水位−已買），
   已買超過水位時 `over` > 0（罐身描橘邊、數字變橘、標超出多少；不擋使用者記）。點投資罐「記一筆投資」與 `/buy` 都寫 `@buy` 到今天的日記。
   畫面：`JarGraphic(solidFraction:warn:)`、`JarShared.swift` 的 `PurchaseList`（點一筆跳到那天的日記）。
+  投資紀錄有兩個入口：點投資罐的視窗下方，以及紀錄格的「收入｜投資」；用視窗記一筆後紀錄格自動切到「投資」。
   測試在 `ResearchHubTests/JarBuyTests.swift`。
 - ③ 記帳分頁上方切「罐子｜支出明細」（`LedgerView`，記在 `ledger.page`）。`JarsView`（Mac）：
   漫畫分格版面（墨線框、對齊的格子、低彩度配色、網點陰影），上格記收入（照比例或只放進一罐、比例可調），
