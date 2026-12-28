@@ -336,14 +336,14 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
 
 痛點：5.1 只記支出、按月彙總，看不出「這筆收入該怎麼分」「還能花多少」；收入不固定，月預算不適用。
 使用者的模型：每筆收入照 50/20/15/15 分進「必要（固定支出＋生活費）／投資／儲蓄／玩樂」四個罐子，
-投資與儲蓄一入帳就算搬走（先存後花），固定支出寫一次自動扣，玩樂罐累積的錢依序存願望。
+投資與儲蓄一入帳就算搬走（先存後花），固定支出寫一次、繳了打勾就扣，玩樂罐累積的錢依序存願望。
 
 - ① `.hub/jars.json`（契約見 `.hub/README.md`、`CLAUDE.md`）。純新增檔案，契約版本不升。
   收入存入帳當下的 `split`（之後改比例不改歷史）；「不分配」的入帳（報帳、還錢）＝ split 只有一個罐子。
   支出不另記：沿用日記 `@spend`，`categoryJars` 決定從哪罐扣（預設 娛樂 → 玩樂，其他 → 必要），
   `startedAt` 以前的 @spend 不算（舊帳不會把罐子扣成負的）。
-- ② `JarBook`（HubCore）：`JarRatios.split`（四捨五入到整數、零頭給必要罐）、`JarFixed.charges`
-  （每 n 個月、31 號在小月扣月底、`end` 含當天）、`balances(asOf:spends:)`（期初＋收入−固定−@spend−已買願望±挪用）、
+- ② `JarBook`（HubCore）：`JarRatios.split`（四捨五入到整數、零頭給必要罐）、`JarFixed.paidCharges`
+  （打過勾的每一期；31 號在小月算月底、`end` 含當天）、`balances(asOf:spends:)`（期初＋收入−固定−@spend−已買願望±挪用）、
   `monthsCovered`（必要罐撐幾個月固定支出）、`goalProgress`（依序填）、`target`（水位的「滿」：必要 3 個月固定支出、
   儲蓄 6 個月、玩樂＝第一個願望、投資＝下一個里程碑；`targets` 可覆寫）。解碼容錯：中文罐名、`yyyy-MM-dd`、
   陣列裡壞掉的一筆跳過。`JarStore`（HubStore）讀寫檔，規矩同 `GeneralTodoStore`（沒下載完不寫、改前先重讀）。
@@ -365,9 +365,12 @@ public struct SearchHit: Identifiable, Hashable, Sendable {
   - 點罐子記帳：必要／玩樂罐開「花一筆」（金額、說明、類別；先列從這罐扣的類別），寫一行
     `LedgerParser.line` 到當天日記最後（`FileSystemStore.appendJournalLine`，不加 `- [ ]`）——
     支出的唯一來源仍是日記。投資／儲蓄罐開「拿錢出來」，寫一筆 `moves` 挪到別的罐子。
-  - 固定支出的「這個月繳了沒」：預設扣款日一到就算繳了；勾選框兩個方向都能改（`setPaidThisMonth`）——
-    扣款日前打勾＝先繳（`paidEarly`，那期提前扣、`nextCharge` 跳到下一期），扣款日後取消＝其實還沒繳
-    （`notPaid`，那期先不扣、列上紅字「已過扣款日，還沒繳」）。都記 `yyyy-MM`。繳了的那列劃掉、沉到清單下面。
+  - 固定支出一律手動打勾（2026-12-28 起；之前是扣款日一到自動扣）：扣款日只是提醒，打勾才從罐子扣。
+    圓圈代表 `JarFixed.currentPeriod`：最早一期逾期的 → 這個月的 → 下一期（先繳），所以沒到期的每一筆都能勾。
+    紀錄存 `yyyy-MM`：打勾在 `ticked`（JSON 鍵沿用 `paidEarly`，還沒更新的裝置才不會丟掉它），
+    扣款日後取消的在 `notPaid`（紅字、一直提醒到打勾）；`tickedSince` 以前的不追。扣掉的錢只看打勾紀錄，
+    改開始日、到期日不會動到餘額。舊資料在 `JarStore.decode` 補成打勾紀錄（`recordingAutomaticCharges`，
+    12/28 為止自動扣過的都補，餘額不變）。勾錯而圓圈已換到下一期時，在那列按右鍵取消最近一期。
   - 投資紀錄：點投資罐「記一筆投資」（標的、金額、日期、備註；以前的標的可直接選），存在 `investments`，
     只是紀錄、不改水位。罐子下方「本月已投 x / 目標」＋進度條、「待投入」＝水位 − 記過的投資；
     目標＝`investMonthlyTarget`，沒設就是那個月收入分到投資罐的錢（先存後花：分進來的就該投出去）。

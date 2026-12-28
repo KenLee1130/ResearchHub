@@ -43,81 +43,129 @@ final class JarBookTests: XCTestCase {
 
     // MARK: 固定支出
 
-    func testMonthlyChargeOn31stFallsOnMonthEndInShortMonths() {
-        let f = JarFixed(name: "房租", amount: 8_000, day: 31, start: day(2027, 1, 1))
-        let dates = f.charges(from: day(2027, 1, 1), through: day(2027, 4, 30), calendar: calendar)
-        XCTAssertEqual(dates, [day(2027, 1, 31), day(2027, 2, 28), day(2027, 3, 31), day(2027, 4, 30)])
+    /// 新規則的固定支出（已轉換過，不會再補自動扣款）
+    private func fixed(_ name: String, _ amount: Double, day d: Int, every: Int = 1, start: Date, end: Date? = nil,
+                       since: Date) -> JarFixed {
+        JarFixed(name: name, amount: amount, day: d, everyMonths: every, start: start, end: end, tickedSince: since)
     }
 
-    func testChargesStopAfterEndDateAndStartMidMonthSkipsEarlierDay() {
-        // 12/10 開始、每月 5 號扣：12/5 已過不算，第一次是 1/5；到期 3/5（含）
-        let f = JarFixed(name: "學貸", amount: 3_000, day: 5, start: day(2026, 12, 10), end: day(2027, 3, 5))
-        let dates = f.charges(from: day(2026, 12, 1), through: day(2027, 12, 31), calendar: calendar)
-        XCTAssertEqual(dates, [day(2027, 1, 5), day(2027, 2, 5), day(2027, 3, 5)])
-        XCTAssertTrue(f.isActive(on: day(2027, 3, 5), calendar: calendar))
-        XCTAssertFalse(f.isActive(on: day(2027, 3, 6), calendar: calendar))
+    func testDueDateIsOnlyAReminderAndTickingDeducts() throws {
+        var book = JarBook(startedAt: day(2027, 1, 1), opening: [.need: 1_000])
+        book.fixed = [fixed("Spotify", 200, day: 10, start: day(2027, 1, 1), since: day(2027, 1, 1))]
+        let now = day(2027, 1, 12)
+        // 過了扣款日也不會自己打勾、不會自己扣
+        let due = try XCTUnwrap(book.fixed[0].currentPeriod(now, calendar: calendar))
+        XCTAssertEqual(due, .init(date: day(2027, 1, 10), isPaid: false, isLate: true))
+        XCTAssertEqual(book.balances(asOf: now, calendar: calendar)[.need], 1_000)
+        book.fixed[0].setPaid(true, period: due.date, now: now, calendar: calendar)
+        XCTAssertEqual(book.fixed[0].currentPeriod(now, calendar: calendar)?.isPaid, true)
+        XCTAssertEqual(book.balances(asOf: now, calendar: calendar)[.need], 800)
+        book.fixed[0].setPaid(false, period: due.date, now: now, calendar: calendar)
+        XCTAssertEqual(book.balances(asOf: now, calendar: calendar)[.need], 1_000)
+        XCTAssertEqual(book.fixed[0].notPaid, ["2027-01"])
     }
 
-    func testYearlyChargeAndMonthlyEquivalent() {
-        let f = JarFixed(name: "保險", amount: 12_000, day: 15, everyMonths: 12, start: day(2026, 3, 1))
-        let dates = f.charges(from: day(2026, 1, 1), through: day(2028, 12, 31), calendar: calendar)
-        XCTAssertEqual(dates, [day(2026, 3, 15), day(2027, 3, 15), day(2028, 3, 15)])
-        XCTAssertEqual(f.monthlyAmount, 1_000)
-        XCTAssertEqual(f.nextCharge(after: day(2027, 4, 1), calendar: calendar), day(2028, 3, 15))
+    /// 使用者回報的兩筆：12/28 才新增，扣款日 12/10、12/20 已過，圓圈要能勾這一期
+    func testItemAddedAfterItsDayThisMonthCanStillBeTicked() throws {
+        let now = day(2026, 12, 28)
+        for (d, every, next) in [(10, 6, day(2027, 6, 10)), (20, 12, day(2027, 12, 20))] {
+            var f = fixed("保險", 41_000, day: d, every: every, start: now, since: now)
+            let p = try XCTUnwrap(f.currentPeriod(now, calendar: calendar))
+            XCTAssertEqual(p, .init(date: day(2026, 12, d), isPaid: false, isLate: false))
+            f.setPaid(true, period: p.date, now: now, calendar: calendar)
+            XCTAssertEqual(f.paidCharges(from: day(2026, 12, 1), calendar: calendar), [day(2026, 12, d)])
+            XCTAssertEqual(f.nextCharge(after: now, calendar: calendar), next)
+            // 沒勾也不追：下個月圓圈換成下一期
+            f.setPaid(false, period: p.date, now: now, calendar: calendar)
+            XCTAssertEqual(f.currentPeriod(day(2027, 1, 5), calendar: calendar)?.date, next)
+        }
     }
 
-    func testPaidThisMonthAutoAfterChargeDayAndEarlyMarkCountsBeforeIt() {
-        var f = JarFixed(name: "學貸", amount: 3_000, day: 10, start: day(2026, 11, 1))
-        // 12/2：還沒到 10 號 → 沒繳、不扣
-        XCTAssertEqual(f.isPaidThisMonth(day(2026, 12, 2), calendar: calendar), false)
-        XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 2), calendar: calendar), [])
-        XCTAssertEqual(f.nextCharge(after: day(2026, 12, 2), calendar: calendar), day(2026, 12, 10))
-        // 標「先繳了」→ 這一期提前算扣、下次跳到下個月
-        f.paidEarly = ["2026-12"]
-        XCTAssertEqual(f.isPaidThisMonth(day(2026, 12, 2), calendar: calendar), true)
-        XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 2), calendar: calendar), [day(2026, 12, 10)])
-        XCTAssertEqual(f.nextCharge(after: day(2026, 12, 2), calendar: calendar), day(2027, 1, 10))
-        // 10 號當天與之後：自動算繳了，不會重複扣
-        XCTAssertEqual(f.isPaidThisMonth(day(2026, 12, 10), calendar: calendar), true)
-        XCTAssertEqual(f.charges(from: day(2026, 12, 1), through: day(2026, 12, 31), calendar: calendar).count, 1)
-        // 每年一次的，別的月份不用繳
-        let yearly = JarFixed(name: "保險", amount: 9_600, day: 15, everyMonths: 12, start: day(2026, 3, 1))
-        XCTAssertNil(yearly.isPaidThisMonth(day(2026, 12, 2), calendar: calendar))
-    }
-
-    func testUncheckingAfterChargeDayStopsTheChargeUntilCheckedAgain() {
-        var f = JarFixed(name: "Spotify", amount: 228, day: 2, start: day(2026, 11, 1))
-        let today = day(2026, 12, 2)
-        XCTAssertEqual(f.isPaidThisMonth(today, calendar: calendar), true)
-        f.setPaidThisMonth(false, now: today, calendar: calendar)
-        XCTAssertEqual(f.notPaid, ["2026-12"])
-        XCTAssertEqual(f.isPaidThisMonth(today, calendar: calendar), false)
-        XCTAssertTrue(f.isOverdueThisMonth(today, calendar: calendar))
-        XCTAssertEqual(f.charges(from: day(2026, 11, 1), through: day(2026, 12, 31), calendar: calendar), [day(2026, 11, 2)])
-        f.setPaidThisMonth(true, now: today, calendar: calendar)
-        XCTAssertEqual(f.notPaid, [])
-        XCTAssertEqual(f.paidEarly, [])
-        XCTAssertEqual(f.charges(from: day(2026, 11, 1), through: day(2026, 12, 31), calendar: calendar).count, 2)
-        // 扣款日前：打勾 = 先繳、取消 = 回到沒繳
-        var g = JarFixed(name: "學貸", amount: 3_528, day: 10, start: day(2026, 11, 1))
-        g.setPaidThisMonth(true, now: today, calendar: calendar)
-        XCTAssertEqual(g.paidEarly, ["2026-12"])
-        g.setPaidThisMonth(false, now: today, calendar: calendar)
-        XCTAssertEqual(g.paidEarly, [])
-        XCTAssertEqual(g.notPaid, [])
-        XCTAssertFalse(g.isOverdueThisMonth(today, calendar: calendar))
-    }
-
-    func testPaidEarlyIsWrittenOnlyWhenPresent() throws {
+    func testOffMonthTickPaysTheNextPeriodEarlyAndDeductsNow() throws {
         var book = JarBook(startedAt: day(2026, 12, 1))
-        book.fixed = [JarFixed(name: "A", amount: 1, day: 1, start: day(2026, 12, 1))]
+        book.fixed = [fixed("保險", 9_600, day: 15, every: 12, start: day(2026, 3, 1), since: day(2026, 12, 1))]
+        let now = day(2026, 12, 2)
+        let p = try XCTUnwrap(book.fixed[0].currentPeriod(now, calendar: calendar))
+        XCTAssertEqual(p, .init(date: day(2027, 3, 15), isPaid: false, isLate: false))
+        book.fixed[0].setPaid(true, period: p.date, now: now, calendar: calendar)
+        XCTAssertEqual(book.balances(asOf: now, calendar: calendar)[.need], -9_600)
+        XCTAssertEqual(book.fixed[0].currentPeriod(now, calendar: calendar)?.isPaid, true)
+        // 到了那個月還是已繳；過了就換下一年
+        XCTAssertEqual(book.fixed[0].currentPeriod(day(2027, 3, 20), calendar: calendar)?.isPaid, true)
+        XCTAssertEqual(book.fixed[0].currentPeriod(day(2027, 4, 1), calendar: calendar)?.date, day(2028, 3, 15))
+    }
+
+    func testUntickedPeriodStaysUntilTickedThenMovesOn() {
+        var f = fixed("學貸", 3_000, day: 5, start: day(2027, 1, 1), since: day(2027, 1, 1))
+        let now = day(2027, 2, 6)
+        XCTAssertEqual(f.currentPeriod(now, calendar: calendar)?.date, day(2027, 1, 5))
+        f.setPaid(true, period: day(2027, 1, 5), now: now, calendar: calendar)
+        XCTAssertEqual(f.currentPeriod(now, calendar: calendar)?.date, day(2027, 2, 5))
+        // 勾錯：取消最近一期，圓圈回到那一期
+        XCTAssertEqual(f.lastTickedDate(calendar: calendar), day(2027, 1, 5))
+        f.setPaid(false, period: day(2027, 1, 5), now: now, calendar: calendar)
+        XCTAssertEqual(f.currentPeriod(now, calendar: calendar)?.date, day(2027, 1, 5))
+    }
+
+    func testBackdatedStartDoesNotAskForOldPeriods() {
+        let f = fixed("學貸", 3_000, day: 5, start: day(2026, 1, 1), since: day(2027, 3, 10))
+        XCTAssertEqual(f.currentPeriod(day(2027, 3, 10), calendar: calendar),
+                       .init(date: day(2027, 3, 5), isPaid: false, isLate: false))
+    }
+
+    func testDay31FallsOnMonthEndAndEndedItemHasNoPeriod() {
+        let f = fixed("房租", 8_000, day: 31, start: day(2027, 1, 1), end: day(2027, 3, 31), since: day(2027, 1, 1))
+        XCTAssertEqual(f.currentPeriod(day(2027, 2, 1), calendar: calendar)?.date, day(2027, 1, 31))
+        var paid = f
+        for d in [day(2027, 1, 31), day(2027, 2, 28), day(2027, 3, 31)] {
+            paid.setPaid(true, period: d, now: d, calendar: calendar)
+        }
+        XCTAssertEqual(paid.paidCharges(from: day(2027, 1, 1), calendar: calendar),
+                       [day(2027, 1, 31), day(2027, 2, 28), day(2027, 3, 31)])
+        XCTAssertNil(paid.currentPeriod(day(2027, 4, 1), calendar: calendar))
+        XCTAssertFalse(paid.isActive(on: day(2027, 4, 1), calendar: calendar))
+    }
+
+    func testChangingStartOrEndKeepsWhatWasAlreadyDeducted() {
+        var f = fixed("筆電", 4_466, day: 15, start: day(2026, 10, 1), since: day(2026, 10, 1))
+        f.setPaid(true, period: day(2026, 12, 15), now: day(2026, 12, 15), calendar: calendar)
+        f.start = day(2027, 1, 1)
+        f.end = day(2027, 6, 30)
+        XCTAssertEqual(f.paidCharges(from: day(2026, 12, 1), calendar: calendar), [day(2026, 12, 15)])
+    }
+
+    // MARK: 固定支出：舊資料（自動扣）轉換
+
+    func testAutomaticChargesBecomeTicksSoBalancesDoNotShift() {
+        var book = JarBook(startedAt: day(2026, 11, 1))
+        book.fixed = [
+            JarFixed(name: "筆電", amount: 100, day: 15, start: day(2026, 10, 1)),                        // 11/15、12/15
+            JarFixed(name: "取消過", amount: 10, day: 2, start: day(2026, 11, 1), notPaid: ["2026-12"]),   // 11/2
+            JarFixed(name: "先繳", amount: 1, day: 30, start: day(2026, 12, 1), ticked: ["2026-12"]),      // 12/30 已先勾
+            JarFixed(name: "還沒到", amount: 1_000, day: 31, start: day(2026, 12, 1)),                    // 12/31 不補
+            JarFixed(name: "過了才新增", amount: 5_000, day: 20, everyMonths: 12, start: day(2026, 12, 28)),
+        ]
+        let converted = book.recordingAutomaticCharges(calendar: calendar)
+        XCTAssertEqual(converted.fixed.map(\.ticked), [["2026-11", "2026-12"], ["2026-11"], ["2026-12"], [], []])
+        XCTAssertEqual(converted.balances(asOf: day(2026, 12, 28), calendar: calendar)[.need], -(200 + 10 + 1))
+        // 再讀一次、過了很久再讀，都不會多補
+        XCTAssertEqual(converted.recordingAutomaticCharges(calendar: calendar), converted)
+        XCTAssertEqual(converted.balances(asOf: day(2027, 5, 1), calendar: calendar)[.need], -(200 + 10 + 1))
+        // 取消過的那期仍然是逾期
+        XCTAssertEqual(converted.fixed[1].currentPeriod(day(2026, 12, 28), calendar: calendar),
+                       .init(date: day(2026, 12, 2), isPaid: false, isLate: true))
+    }
+
+    func testTicksSurviveTheStoreEncodingUnderTheOldKey() throws {
+        var book = JarBook(startedAt: day(2027, 1, 1))
+        book.fixed = [fixed("A", 1, day: 1, start: day(2027, 1, 1), since: day(2027, 1, 1))]
         var json = String(data: try XCTUnwrap(JarStore.encode(book)), encoding: .utf8)!
         XCTAssertFalse(json.contains("paidEarly"))
-        book.fixed[0].paidEarly = ["2026-12"]
+        book.fixed[0].ticked = ["2027-01"]
         let data = try XCTUnwrap(JarStore.encode(book))
         json = String(data: data, encoding: .utf8)!
-        XCTAssertTrue(json.contains("2026-12"))
-        XCTAssertEqual(JarStore.decode(data)?.fixed.first?.paidEarly, ["2026-12"])
+        XCTAssertTrue(json.contains("paidEarly"))
+        XCTAssertEqual(JarStore.decode(data), book)
     }
 
     // MARK: 投資紀錄
@@ -179,7 +227,7 @@ final class JarBookTests: XCTestCase {
         var book = JarBook(startedAt: day(2027, 1, 1), opening: [.need: 1_000, .fun: 500])
         book.incomes = [JarIncome(date: day(2027, 1, 2), amount: 30_000, split: JarRatios.default.split(30_000)),
                         JarIncome(date: day(2027, 1, 20), amount: 2_000, note: "報帳", split: [.need: 2_000])]
-        book.fixed = [JarFixed(name: "Spotify", amount: 150, day: 10, start: day(2027, 1, 1))]
+        book.fixed = [JarFixed(name: "Spotify", amount: 150, day: 10, start: day(2027, 1, 1), ticked: ["2027-01"])]
         book.goals = [JarGoal(name: "耳機", amount: 3_000, boughtAt: day(2027, 1, 25))]
         book.moves = [JarMove(date: day(2027, 1, 26), from: .fun, to: .need, amount: 200)]
         let spends = [
@@ -278,7 +326,7 @@ final class JarBookTests: XCTestCase {
     func testRoundTripThroughStoreEncoding() throws {
         var book = JarBook(startedAt: day(2027, 1, 1), opening: [.save: 20_000])
         book.incomes = [JarIncome(date: day(2027, 1, 2), amount: 1_000, note: "家教", split: JarRatios.default.split(1_000))]
-        book.fixed = [JarFixed(name: "學貸", amount: 3_000, day: 5, start: day(2027, 1, 1), end: day(2030, 6, 5))]
+        book.fixed = [JarFixed(name: "學貸", amount: 3_000, day: 5, start: day(2027, 1, 1), end: day(2030, 6, 5), tickedSince: day(2027, 1, 1))]
         book.goals = [JarGoal(name: "相機", amount: 30_000)]
         let data = try XCTUnwrap(JarStore.encode(book))
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
