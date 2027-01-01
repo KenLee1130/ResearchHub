@@ -139,14 +139,14 @@ private struct TodoRings: View {
         WrapLayout(spacing: 4) {
             ForEach(shown, id: \.lineIndex) { todo in
                 ring(done: todo.done)
-                    .hoverTip((todo.done ? L("做完的待辦：") : L("待辦：")) + todo.meta.cleanText)
+                    .hoverTip((todo.done ? L("做完的待辦：") : L("待辦：")) + todo.meta.displayText)
             }
             if !rest.isEmpty {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .frame(width: 13, height: 13)
-                    .hoverTip(L("還有 \(rest.count) 件：") + "\n" + rest.map(\.meta.cleanText).joined(separator: "\n"))
+                    .hoverTip(L("還有 \(rest.count) 件：") + "\n" + rest.map(\.meta.displayText).joined(separator: "\n"))
             }
         }
     }

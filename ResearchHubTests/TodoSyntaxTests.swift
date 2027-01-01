@@ -47,6 +47,49 @@ final class TodoSyntaxTests: XCTestCase {
         XCTAssertEqual(ymd(TodoMeta.parse("交報告 @due(2026/1/5)", calendar: calendar).due), [2026, 1, 5])
     }
 
+    // MARK: 沒寫年份的日期（MarkerDate）
+
+    private func date(_ y: Int, _ m: Int, _ d: Int) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d))!
+    }
+
+    private func due(_ marker: String, writtenOn day: Date) -> [Int]? {
+        ymd(TodoMeta.parse("X @due(\(marker))", writtenOn: day, calendar: calendar).due)
+    }
+
+    /// 跨年後舊日記裡的 @due(8/16) 仍然是去年的，不會「復活」成今年的到期日。
+    func testYearlessDueBelongsToTheYearItWasWrittenIn() {
+        XCTAssertEqual(due("8/16", writtenOn: date(2026, 8, 14)), [2026, 8, 16])
+        XCTAssertEqual(due("8/16", writtenOn: date(2026, 11, 1)), [2026, 8, 16], "過期一陣子的還是同一年")
+        XCTAssertEqual(due("8/16", writtenOn: date(2027, 1, 1)), [2027, 8, 16], "新年寫的就是今年 8 月")
+    }
+
+    func testYearlessDueCrossesNewYearInBothDirections() {
+        XCTAssertEqual(due("1/10", writtenOn: date(2026, 12, 20)), [2027, 1, 10])
+        XCTAssertEqual(due("12/28", writtenOn: date(2027, 1, 2)), [2026, 12, 28])
+        XCTAssertEqual(due("2027/12/28", writtenOn: date(2027, 1, 2)), [2027, 12, 28], "寫了年份就照寫的")
+    }
+
+    func testStartDateStaysBeforeTheDeadlineAcrossNewYear() {
+        for day in [date(2026, 12, 15), date(2027, 1, 5)] {   // 原本那行、以及播到 1 月的副本
+            let m = TodoMeta.parse("X @from(12/20) @due(1/10)", writtenOn: day, calendar: calendar)
+            XCTAssertEqual(ymd(m.from), [2026, 12, 20])
+            XCTAssertEqual(ymd(m.due), [2027, 1, 10])
+        }
+    }
+
+    func testOnAndRemindUseTheWrittenYearToo() throws {
+        let m = TodoMeta.parse("X @on(12/30,1/2) @remind(1/2 09:30)", writtenOn: date(2026, 12, 28), calendar: calendar)
+        XCTAssertEqual(Set(try XCTUnwrap(m.onDates).compactMap(ymd)), [[2026, 12, 30], [2027, 1, 2]])
+        XCTAssertEqual(ymd(m.remind), [2027, 1, 2])
+    }
+
+    func testDisplayTextDropsMarkdownAndRestoresEscapedCharacters() {
+        XCTAssertEqual(TodoMeta.parse("**Easy bootstrap @due(7/11)**").displayText, "Easy bootstrap")
+        XCTAssertEqual(TodoMeta.parse("fix point &lt;-&gt; symmetry").displayText, "fix point <-> symmetry")
+        XCTAssertEqual(TodoMeta.parse("跑 rew_1 search").displayText, "跑 rew_1 search", "名稱裡的底線要留著")
+    }
+
     func testEveryWeekdays() throws {
         let m = TodoMeta.parse("@every(mon,thu) 週會", calendar: calendar)
         XCTAssertEqual(m.everyWeekdays, [2, 5])

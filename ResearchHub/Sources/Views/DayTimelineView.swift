@@ -344,7 +344,7 @@ struct DayTimelineView: View {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 9))
                 .foregroundStyle(.quaternary)
-            Text(verbatim: todo.meta.cleanText)
+            Text(verbatim: todo.meta.displayText)
                 .font(.callout)
                 .lineLimit(1)
             Spacer(minLength: 0)

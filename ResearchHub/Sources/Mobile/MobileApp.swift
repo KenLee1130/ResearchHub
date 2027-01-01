@@ -251,7 +251,7 @@ struct MobileInboxList: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
-                        Text(TodoMeta.parse(todo.text).cleanText)
+                        Text(TodoMeta.parse(todo.text).displayText)
                     }
                     .swipeActions {
                         Button(role: .destructive) {

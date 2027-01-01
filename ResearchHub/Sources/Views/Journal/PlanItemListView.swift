@@ -52,7 +52,7 @@ struct PlanItemListView: View {
         }
         .background(JournalPalette.side)
         .overlay { if isDropTarget { Rectangle().strokeBorder(Color.accentColor, lineWidth: 3) } }
-        .confirmationDialog("從清單拿掉「\(removing?.row.title ?? "")」？",
+        .confirmationDialog("從清單拿掉「\(TodoMeta.displayText(of: removing?.row.title ?? ""))」？",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             presenting: removing) { removal in
             Button("只從清單拿掉") { actions.removeItem(removal.row, upcoming: []) }
@@ -67,7 +67,7 @@ struct PlanItemListView: View {
 
     private var hint: String {
         if rows.isEmpty { return L("清單是空的，在上面加一件。") }
-        if let picked = rows.first(where: { $0.id == selection }) { return L("點右邊的位置，把「\(picked.title)」放進去。") }
+        if let picked = rows.first(where: { $0.id == selection }) { return L("點右邊的位置，把「\(TodoMeta.displayText(of: picked.title))」放進去。") }
         return L("拖到右邊的某一天；也可以先點一下，再點要放的位置。")
     }
 
@@ -99,7 +99,7 @@ struct PlanItemListView: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 iconButton(row, color: color)
-                Text(verbatim: row.title)
+                Text(verbatim: TodoMeta.displayText(of: row.title))
                     .fontWeight(.semibold)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

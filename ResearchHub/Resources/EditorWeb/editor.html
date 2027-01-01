@@ -1098,12 +1098,27 @@
   // 原文仍是唯一真實來源；要改標記請走 /list 任務總覽或源碼模式。
   function pomoMinutes() { return Math.max(1, window.__pomoMinutes || 25); }
 
+  // 這份內容是哪天寫的：日記＝那天（Swift 端給），其他文件當成今天寫的
+  function writtenOnDate() {
+    const w = window.__writtenOn;
+    return w ? new Date(w[0], w[1] - 1, w[2]) : startOfDay(new Date());
+  }
+
+  // M/d 沒寫年份時由寫下的那天推：已經過去半年以上是下一年，還要十個月以上才到是上一年。
+  // 跟 Swift 的 MarkerDate（TodoSyntax.swift）同一套規則，要改就兩邊一起改。
   function parseDateArg(s) {
     s = s.trim();
     let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
     if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
     m = s.match(/^(\d{1,2})[\/-](\d{1,2})$/);
-    if (m) return new Date(new Date().getFullYear(), +m[1] - 1, +m[2]);
+    if (m) {
+      const w = writtenOnDate(), y = w.getFullYear();
+      const inYear = year => new Date(year, +m[1] - 1, +m[2]);
+      const monthsFromWritten = n => new Date(y, w.getMonth() + n, w.getDate());
+      if (inYear(y) < monthsFromWritten(-6)) return inYear(y + 1);
+      if (inYear(y) > monthsFromWritten(10)) return inYear(y - 1);
+      return inYear(y);
+    }
     return null;
   }
   // 要「數字＋單位」才算：@est() 或 @est(3) 是還沒打完，不渲染成徽章、保留原文

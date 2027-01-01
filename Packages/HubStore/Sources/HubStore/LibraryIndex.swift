@@ -29,7 +29,7 @@ public nonisolated final class LibraryIndex: @unchecked Sendable {
     private struct Entry {
         let modified: Date
         let size: Int
-        /// 解析當天：@due(7/10)、@remind(09:00) 這類標記是相對「今天」解讀的，隔天要重算
+        /// 解析當天：@remind(09:00) 這類標記是相對「今天」解讀的，隔天要重算
         let parsedDay: Date
         let lines: [TodoLine]
         /// 這個檔裡的 @spend（day 先填佔位，ledgerEntries(in:day:) 回傳時換成日記那天）
@@ -78,7 +78,8 @@ public nonisolated final class LibraryIndex: @unchecked Sendable {
 
         guard let content = ICloudFile.safeRead(url) else { return nil }
         let entry = Entry(modified: modified, size: size, parsedDay: today,
-                          lines: Self.parse(content),
+                          // 筆記沒有寫下的日期，用最後修改時間：沒再動過的舊筆記，到期日不會跑到新的一年
+                          lines: Self.parse(content, writtenOn: JournalLayout.day(of: url) ?? modified),
                           ledger: LedgerParser.entries(in: content, day: .distantPast),
                           kind: JournalClassifier.classify(content))
         lock.lock()
@@ -87,7 +88,8 @@ public nonisolated final class LibraryIndex: @unchecked Sendable {
         return entry
     }
 
-    public static func parse(_ content: String) -> [TodoLine] {
+    /// - Parameter writtenOn: 這份內容是哪天寫的（日記＝那天），沒寫年份的標記日期靠它推年份。
+    public static func parse(_ content: String, writtenOn: Date = .now) -> [TodoLine] {
         var result: [TodoLine] = []
         for (i, line) in content.components(separatedBy: "\n").enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -97,7 +99,7 @@ public nonisolated final class LibraryIndex: @unchecked Sendable {
             else { continue }
             let text = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { continue }
-            let meta = TodoMeta.parse(text)
+            let meta = TodoMeta.parse(text, writtenOn: writtenOn)
             result.append(TodoLine(lineIndex: i, text: text, done: done,
                                    meta: meta, dedupKey: meta.dedupKey, indent: TodoTree.indent(line)))
         }
@@ -283,7 +285,7 @@ public nonisolated enum LibraryScan {
     // MARK: 每日播種：@due/@from/@every 的獨立日副本 + @remind 通知
 
     /// 冪等播種（規則見 FileSystemStore.seedTodos 的說明）。
-    public static func seedTodos(for date: Date, generalTexts: [String], notes: URL?, journal: URL?) {
+    public static func seedTodos(for date: Date, generals: [GeneralTodo], notes: URL?, journal: URL?) {
         let cal = Calendar.current
         let today = cal.startOfDay(for: .now)
         let day = cal.startOfDay(for: date)
@@ -292,36 +294,38 @@ public nonisolated enum LibraryScan {
         // 重複的規劃時段：輪到這天就在檔首的規劃段補一行（見 FileSystemStore.seedingRepeatedPlans）
         seedRepeatedPlans(on: day, journal: journal, targetURL: targetURL)
 
-        // 母本收集（同文字只留一份；journals 含已勾的行——每日進度型任務勾了明天照樣出現）
-        var masters: [(raw: String, meta: TodoMeta, key: String)] = []
-        var uncheckedMasters: [String] = []
-        var seen = Set<String>()
-        func addMaster(_ raw: String, meta: TodoMeta, key: String, unchecked: Bool) {
+        // 母本收集（journals 含已勾的行——每日進度型任務勾了明天照樣出現）。同一件事、同一組日期只留一份；
+        // 日期不同就都留著，不然去年過期的那份會擋住今年重新寫的同名任務。
+        var masters: [SeedMaster] = []
+        var unchecked: [TodoMeta] = []
+        var seen = Set<SeedMaster.Identity>()
+        func addMaster(_ raw: String, meta: TodoMeta, key: String, isOpen: Bool) {
             guard !key.isEmpty else { return }
-            if unchecked { uncheckedMasters.append(raw) }
-            guard !seen.contains(key) else { return }
-            seen.insert(key)
-            masters.append((raw, meta, key))
+            if isOpen { unchecked.append(meta) }
+            let master = SeedMaster(raw: raw, meta: meta, key: seedKey(key))
+            guard seen.insert(master.identity).inserted else { return }
+            masters.append(master)
         }
         for (url, _) in journalFiles(journal: journal) {
             for line in LibraryIndex.shared.todoLines(in: url) ?? [] {
-                addMaster(line.text, meta: line.meta, key: line.dedupKey, unchecked: !line.done)
+                addMaster(line.text, meta: line.meta, key: line.dedupKey, isOpen: !line.done)
             }
         }
         for url in noteURLs(notes: notes) {
             for line in LibraryIndex.shared.todoLines(in: url) ?? [] where !line.done {
-                addMaster(line.text, meta: line.meta, key: line.dedupKey, unchecked: true)
+                addMaster(line.text, meta: line.meta, key: line.dedupKey, isOpen: true)
             }
         }
-        for text in generalTexts {
-            let meta = TodoMeta.parse(text)
-            addMaster(text, meta: meta, key: meta.dedupKey, unchecked: true)
+        for todo in generals {
+            let meta = TodoMeta.parse(todo.text, writtenOn: todo.createdAt)
+            addMaster(todo.text, meta: meta, key: meta.dedupKey, isOpen: true)
         }
 
         var toSeed: [String] = []
         // 大多數日子沒有東西要播：先只看索引，確定要寫檔才去讀那天日記的全文
-        var targetExisting = Set((LibraryIndex.shared.todoLines(in: targetURL) ?? []).map(\.dedupKey))
-        for master in masters {
+        var targetExisting = Set((LibraryIndex.shared.todoLines(in: targetURL) ?? []).map { seedKey($0.dedupKey) })
+        // 同一天兩份都輪到時用沒寫時段的那份：排過的時段只屬於排它的那天
+        for master in masters.filter({ !$0.isTimed }) + masters.filter(\.isTimed) {
             let meta = master.meta
             guard !targetExisting.contains(master.key) else { continue }
             let from = meta.from.map { cal.startOfDay(for: $0) }
@@ -351,8 +355,36 @@ public nonisolated enum LibraryScan {
             }
         }
         if day == today {
-            scheduleReminders(for: uncheckedMasters)
+            scheduleReminders(for: unchecked)
         }
+    }
+
+    /// 播種的母本：一件事，加上它的一組日期條件。
+    private struct SeedMaster {
+        struct Identity: Hashable {
+            let key: String
+            let isTimed: Bool
+            let due, from: Date?
+            let everyWeekdays: Set<Int>?
+            let onDates: Set<Date>?
+        }
+
+        let raw: String
+        let meta: TodoMeta
+        /// 比對「那天有沒有這件事」用的鍵（`seedKey`）
+        let key: String
+
+        /// 行首寫了時段（「13:00–16:00 SOP code」）
+        var isTimed: Bool { TodoTree.hasTimeRange(meta.cleanText) }
+        var identity: Identity {
+            Identity(key: key, isTimed: isTimed, due: meta.due, from: meta.from,
+                     everyWeekdays: meta.everyWeekdays, onDates: meta.onDates)
+        }
+    }
+
+    /// 播種比對用的鍵：排了時段的「13:00–16:00 SOP code」和沒排的「SOP code」是同一件事，一天只該有一份。
+    private static func seedKey(_ dedupKey: String) -> String {
+        FileSystemStore.strippingTimeRange(dedupKey)
     }
 
     /// 一則要排程的 @remind 提醒
@@ -365,12 +397,10 @@ public nonisolated enum LibraryScan {
     nonisolated(unsafe) public static var reminderScheduler: (@Sendable ([Reminder]) -> Void)?
 
     /// @remind：未完成且時刻在未來的 → 交給 reminderScheduler（id 固定為內容，重排自動覆蓋）。
-    private static func scheduleReminders(for raws: [String]) {
-        let reminders: [Reminder] = raws.compactMap { raw in
-            guard raw.contains("@remind") else { return nil }
-            let meta = TodoMeta.parse(raw)
+    private static func scheduleReminders(for todos: [TodoMeta]) {
+        let reminders: [Reminder] = todos.compactMap { meta in
             guard let remind = meta.remind, remind > .now else { return nil }
-            return Reminder(text: meta.cleanText, at: remind)
+            return Reminder(text: meta.displayText, at: remind)
         }
         guard !reminders.isEmpty else { return }   // 不碰通知中心（也讓無 bundle 的測試環境能跑）
         reminderScheduler?(reminders)
@@ -407,9 +437,9 @@ public nonisolated enum LibraryScan {
             .flatMap { LibraryIndex.shared.ledgerEntries(in: $0.0, day: $0.1) ?? [] }
     }
 
-    public static func homeSnapshot(notes: URL?, journal: URL?, generalTexts: [String]) -> HomeSnapshot {
+    public static func homeSnapshot(notes: URL?, journal: URL?, generals: [GeneralTodo]) -> HomeSnapshot {
         // 先播種（可能會在今天的日記補上待辦），再讀
-        seedTodos(for: .now, generalTexts: generalTexts, notes: notes, journal: journal)
+        seedTodos(for: .now, generals: generals, notes: notes, journal: journal)
         var snap = HomeSnapshot()
         snap.recentNotes = recentNotes(notes: notes, limit: 5)
         snap.todos = noteTodos(notes: notes, includeDone: false)

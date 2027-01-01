@@ -355,7 +355,7 @@ struct MobilePlanningSheet: View {
                                                  : AnyShapeStyle(.secondary))
                         }
                         .disabled(moved.contains(item))
-                        Text(TodoMeta.parse(item).cleanText)
+                        Text(TodoMeta.parse(item).displayText)
                             .font(.callout)
                             .strikethrough(moved.contains(item))
                             .foregroundStyle(moved.contains(item) ? .tertiary : .primary)
@@ -379,7 +379,7 @@ struct MobilePlanningSheet: View {
         // 先把明天該出現的副本播好（在讀檔之前）
         store.seedTodos(
             for: tomorrow,
-            generalTexts: generalTodos.todos.filter { !$0.done }.map(\.text))
+            generals: generalTodos.todos.filter { !$0.done })
         doc.open(tomorrowURL)
     }
 }

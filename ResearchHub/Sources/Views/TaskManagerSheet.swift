@@ -48,7 +48,7 @@ struct TaskManagerSheet: View {
     private var generalItems: [GeneralTodo] {
         generalStore.todos.filter { todo in
             guard !todo.done else { return false }
-            let meta = TodoMeta.parse(todo.text)
+            let meta = TodoMeta.parse(todo.text, writtenOn: todo.createdAt)
             return meta.due != nil || meta.from != nil || meta.everyWeekdays != nil
                 || meta.onDates != nil || meta.remind != nil || meta.estMinutes != nil
         }

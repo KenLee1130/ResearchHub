@@ -108,8 +108,8 @@ struct DayPreviewCard: View {
 
     private func todoRow(_ todo: TodoLine) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            checkbox(todo.done, label: todo.meta.cleanText) { actions.setDone(todo, !todo.done, on: day.date) }
-            Text(verbatim: todo.meta.cleanText)
+            checkbox(todo.done, label: todo.meta.displayText) { actions.setDone(todo, !todo.done, on: day.date) }
+            Text(verbatim: todo.meta.displayText)
                 .strikethrough(todo.done)
                 .foregroundStyle(todo.done ? Color.secondary : Color.primary)
         }

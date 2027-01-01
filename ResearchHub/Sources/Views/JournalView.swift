@@ -435,7 +435,7 @@ struct JournalView: View {
     private var dayTodoLines: [TodoLine] {
         _ = journalRevision   // 日記存檔就重算
         if let live = liveJournal, calendar.isDate(live.day, inSameDayAs: selectedDay) {
-            return LibraryIndex.parse(live.text)
+            return LibraryIndex.parse(live.text, writtenOn: live.day)
         }
         guard let url = journalURL(for: selectedDay) else { return [] }
         return LibraryIndex.shared.todoLines(in: url) ?? []
@@ -796,7 +796,7 @@ struct JournalView: View {
     private func seedBeforeShowing(_ date: Date) {
         store.seedTodos(
             for: date,
-            generalTexts: generalStore.todos.filter { !$0.done }.map(\.text))
+            generals: generalStore.todos.filter { !$0.done })
     }
 
     /// 匯出全部事件為 .ics 檔。
