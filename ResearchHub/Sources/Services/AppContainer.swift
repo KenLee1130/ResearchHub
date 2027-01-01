@@ -38,12 +38,17 @@ final class AppContainer {
     let flowAwayWatcher = FlowAwayWatcher()
     /// 蕃茄鐘浮動面板動畫目前的場景
     let pomodoroScene = PomodoroSceneState()
+    /// 日記月／週檢視左邊「要排的事」清單
+    let planItems: PlanItemStore
     /// 「規劃時段」可拖曳的獨立視窗
     let planWindow = PlanWindowController()
     #endif
 
     private init() {
         readingGate = ReadingGateStore(librarySync: librarySync)
+        #if os(macOS)
+        planItems = PlanItemStore(librarySync: librarySync)
+        #endif
         let zotero = zotero
         paperFulltext = PaperFulltextIndex(
             resolve: { item in

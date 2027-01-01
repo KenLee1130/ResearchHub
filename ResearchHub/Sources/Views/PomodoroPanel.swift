@@ -259,12 +259,7 @@ struct PomodoroPanelView: View {
             PomodoroControls(spacing: 18 * scale, iconFont: .system(size: 17 * scale), showsPanelButton: false)
             if !pomodoro.isFlowMode {
                 HStack(spacing: 4) {
-                    ForEach(0..<pomodoro.cycleLength, id: \.self) { i in
-                        Capsule()
-                            .fill(i < pomodoro.cyclePosition
-                                  ? Color.accentColor : Color.primary.opacity(0.15))
-                            .frame(height: 4)
-                    }
+                    ForEach(0..<pomodoro.cycleLength, id: \.self) { PomodoroCycleBar(index: $0) }
                 }
                 .frame(width: 120 * scale)
             }
@@ -825,11 +820,7 @@ struct PomodoroMiniView: View {
             } else {
                 // 循環進度條
                 HStack(spacing: 3) {
-                    ForEach(0..<pomodoro.cycleLength, id: \.self) { i in
-                        Capsule()
-                            .fill(segmentColor(i))
-                            .frame(height: 4)
-                    }
+                    ForEach(0..<pomodoro.cycleLength, id: \.self) { PomodoroCycleBar(index: $0) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 2)
@@ -843,15 +834,32 @@ struct PomodoroMiniView: View {
         .padding(.vertical, 10)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 12))
     }
+}
 
-    private func segmentColor(_ index: Int) -> Color {
-        if index < pomodoro.cyclePosition {
-            return .accentColor
-        }
-        if index == pomodoro.cyclePosition && pomodoro.phase == .work && pomodoro.isRunning {
-            return .accentColor.opacity(0.4)
-        }
-        return .primary.opacity(0.15)
+/// 循環進度條的一格＝一顆蕃茄：跑到哪填到哪，顏色由綠到黃到紅；做完的整格是紅的。
+struct PomodoroCycleBar: View {
+    @Environment(PomodoroModel.self) private var pomodoro
+    @AppStorage(PomodoroModel.SettingsKey.workMinutes) private var workMinutes = 25
+    let index: Int
+
+    private var progress: Double {
+        if index < pomodoro.cyclePosition { return 1 }
+        guard index == pomodoro.cyclePosition, pomodoro.phase == .work, pomodoro.isActive, workMinutes > 0 else { return 0 }
+        return min(max(1 - Double(pomodoro.remaining) / Double(workMinutes * 60), 0), 1)
+    }
+
+    var body: some View {
+        Capsule()
+            .fill(Color.primary.opacity(0.15))
+            .overlay(alignment: .leading) {
+                GeometryReader { geo in
+                    Rectangle()
+                        .fill(JournalPalette.ripeness(progress))
+                        .frame(width: geo.size.width * progress)
+                }
+            }
+            .clipShape(Capsule())
+            .frame(height: 4)
     }
 }
 

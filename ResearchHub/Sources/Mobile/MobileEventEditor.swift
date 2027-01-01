@@ -33,6 +33,8 @@ struct MobileEventEditor: View {
 
     @State var draft: CalendarEvent
     let isNew: Bool
+    /// 打開時的樣子（「內容」已經換成日記裡的）；存檔時拿來找日記那一行
+    @State private var opened: CalendarEvent?
     @State private var confirmDelete = false
     @State private var confirmDeletePlan = false
 
@@ -61,6 +63,11 @@ struct MobileEventEditor: View {
                         }
                     }
                 }
+            }
+            .onAppear {
+                guard !isNew, opened == nil else { return }
+                draft.notes = store.editableNotes(of: draft)
+                opened = draft
             }
             .navigationTitle(isNew ? "新增事件" : "編輯事件")
             .navigationBarTitleDisplayMode(.inline)
@@ -103,10 +110,8 @@ struct MobileEventEditor: View {
         if isNew {
             eventStore.add(event)
         } else {
-            let old = eventStore.events.first { $0.id == event.id }
-            let fixed = eventStore.applyingSeriesDates(event)
-            eventStore.update(fixed)
-            if let old { store.syncPlannedLine(from: old, to: fixed) }
+            eventStore.update(eventStore.applyingSeriesDates(event))
+            if let opened { store.saveEventEdit(from: opened, to: event) }
         }
         dismiss()
     }

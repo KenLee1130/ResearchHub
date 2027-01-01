@@ -204,7 +204,7 @@ struct MobileTodayView: View {
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(m.cleanText)
+                Text(m.displayText)
                     .strikethrough(todo.done)
                     .foregroundStyle(todo.done ? .secondary : .primary)
                 if !todo.done, hasBadges(m) {
@@ -388,7 +388,7 @@ struct MobileTodayView: View {
     private func reload() {
         store.seedTodos(
             for: selectedDate,
-            generalTexts: generalTodos.todos.filter { !$0.done }.map(\.text))
+            generals: generalTodos.todos.filter { !$0.done })
         guard let url = journalURL else {
             todos = []
             excerpt = ""
@@ -486,7 +486,7 @@ struct MobileJournalEditorView: View {
             .onAppear {
                 store.seedTodos(
                     for: date,
-                    generalTexts: generalTodos.todos.filter { !$0.done }.map(\.text))
+                    generals: generalTodos.todos.filter { !$0.done })
                 doc.open(journalURL)
             }
             .onDisappear { doc.close() }

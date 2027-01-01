@@ -13,6 +13,7 @@ import Foundation
 ///   @pomo(2)                任務自己的進度（已投入幾顆），進度條 ＋/− 改的就是它，不動蕃茄鐘統計
 ///   @line(名字)             主線歸屬（如 A、B），週檢討分線統計用
 ///   @spend(120, 餐費)       記帳（LedgerParser 負責解析；這裡只從顯示文字拿掉）
+/// 日期可以寫年份（2027/7/10）；只寫 M/d 時，年份由這行字寫下的那天推出來（見 `MarkerDate`）。
 public nonisolated enum TodoPriority: Int, Comparable, Hashable, Sendable {
     case low = 0, normal = 1, high = 2
     public static func < (a: TodoPriority, b: TodoPriority) -> Bool { a.rawValue < b.rawValue }
@@ -47,13 +48,28 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
             .trimmingCharacters(in: .whitespaces)
     }
 
+    /// 給人看的文字（見 `displayText(of:)`）。只用來顯示；跟日記那一行、事件標題比對時要用 `cleanText`。
+    public var displayText: String { Self.displayText(of: cleanText) }
+
+    /// 拿掉 markdown 強調符號，還原編輯器存檔時轉掉的 `<`、`>`、`&`。
+    public static func displayText(of cleanText: String) -> String {
+        cleanText
+            .replacingOccurrences(of: #"\*\*|~~|`"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")   // 放最後：「&amp;lt;」是使用者打的「&lt;」
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     /// 已過期（到期日在今天之前）
     public var isOverdue: Bool {
         guard let due else { return false }
         return due < Calendar.current.startOfDay(for: .now)
     }
 
-    public static func parse(_ raw: String, calendar: Calendar = .current) -> TodoMeta {
+    /// - Parameter writtenOn: 這行字是哪天寫的（日記＝那天）。沒寫年份的日期靠它決定是哪一年，
+    ///   所以讀舊日記時一定要給；不給就當成今天寫的。
+    public static func parse(_ raw: String, writtenOn: Date = .now, calendar: Calendar = .current) -> TodoMeta {
         var text = raw
         var priority: TodoPriority = .normal
         var due: Date?
@@ -74,12 +90,12 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
             text.removeSubrange(r)
         }
 
-        // @due(…)：M/d（當年）或 yyyy-M-d
+        // @due(…)：M/d 或 yyyy-M-d
         if let r = text.range(of: #"(?i)@due\(([^)]*)\)"#, options: .regularExpression) {
             let inner = String(text[r])
                 .replacingOccurrences(of: #"(?i)@due\("#, with: "", options: .regularExpression)
                 .dropLast()
-            due = Self.parseDate(String(inner), calendar: calendar)
+            due = MarkerDate(String(inner))?.resolved(writtenOn: writtenOn, calendar: calendar)
             text.removeSubrange(r)
         }
 
@@ -88,7 +104,9 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
             let inner = String(text[r])
                 .replacingOccurrences(of: #"(?i)@from\("#, with: "", options: .regularExpression)
                 .dropLast()
-            from = Self.parseDate(String(inner), calendar: calendar)
+            let start = MarkerDate(String(inner))
+            from = due.flatMap { start?.resolved(notAfter: $0, calendar: calendar) }
+                ?? start?.resolved(writtenOn: writtenOn, calendar: calendar)
             text.removeSubrange(r)
         }
 
@@ -116,7 +134,7 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
                 .replacingOccurrences(of: #"(?i)@on\("#, with: "", options: .regularExpression)
                 .dropLast()
             let dates = String(inner).split(separator: ",").compactMap {
-                Self.parseDate(String($0), calendar: calendar)
+                MarkerDate(String($0))?.resolved(writtenOn: writtenOn, calendar: calendar)
                     .map { calendar.startOfDay(for: $0) }
             }
             onDates = dates.isEmpty ? nil : Set(dates)
@@ -128,7 +146,7 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
             let inner = String(text[r])
                 .replacingOccurrences(of: #"(?i)@remind\("#, with: "", options: .regularExpression)
                 .dropLast()
-            remind = Self.parseDateTime(String(inner), calendar: calendar)
+            remind = Self.parseDateTime(String(inner), writtenOn: writtenOn, calendar: calendar)
             text.removeSubrange(r)
         }
 
@@ -176,7 +194,7 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
     }
 
     /// 提醒時刻："M/d HH:mm"、"yyyy-M-d HH:mm"、"M/d"（當天 09:00）、"HH:mm"（今天）。
-    private static func parseDateTime(_ s: String, calendar: Calendar) -> Date? {
+    private static func parseDateTime(_ s: String, writtenOn: Date, calendar: Calendar) -> Date? {
         let t = s.trimmingCharacters(in: .whitespaces)
         let parts = t.split(separator: " ", maxSplits: 1).map(String.init)
 
@@ -187,7 +205,8 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
             return (h, m)
         }
 
-        if parts.count == 2, let day = parseDate(parts[0], calendar: calendar),
+        if parts.count == 2,
+           let day = MarkerDate(parts[0])?.resolved(writtenOn: writtenOn, calendar: calendar),
            let hm = time(parts[1]) {
             return calendar.date(bySettingHour: hm.h, minute: hm.m, second: 0, of: day)
         }
@@ -197,7 +216,8 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
                     bySettingHour: hm.h, minute: hm.m, second: 0,
                     of: calendar.startOfDay(for: .now))
             }
-            if let day = parseDate(parts[0], calendar: calendar) {   // 只有日期 = 當天 09:00
+            // 只有日期 = 當天 09:00
+            if let day = MarkerDate(parts[0])?.resolved(writtenOn: writtenOn, calendar: calendar) {
                 return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)
             }
         }
@@ -219,21 +239,63 @@ public nonisolated struct TodoMeta: Hashable, Sendable {
         return nil
     }
 
-    /// "M/d"（當年）或 "yyyy-M-d" → 日期。日記命令列的 /go 跳日也用它解析。
+    /// "M/d"（今年）或 "yyyy-M-d" → 日期。日記命令列的 /go 跳日用它；
+    /// 待辦標記裡的日期要看是哪天寫的，走 `MarkerDate`。
     public static func parseDate(_ s: String, calendar: Calendar) -> Date? {
-        let t = s.trimmingCharacters(in: .whitespaces)
-        // yyyy-M-d 或 yyyy/M/d
-        let full = t.components(separatedBy: CharacterSet(charactersIn: "-/"))
-        if full.count == 3,
-           let y = Int(full[0]), let m = Int(full[1]), let d = Int(full[2]),
-           y > 2000 {
-            return calendar.date(from: DateComponents(year: y, month: m, day: d))
+        guard let marker = MarkerDate(s) else { return nil }
+        return marker.date(in: marker.year ?? calendar.component(.year, from: .now), calendar: calendar)
+    }
+}
+
+/// 標記裡的日期。只寫 `8/16` 時年份沒寫明，要由「哪天寫的」推出來：
+///   - 平常就是寫下那天的年份，所以 2026 年夏天的 `@due(8/16)` 到了 2027 年還是過期的。
+///   - 已經過去半年以上 → 指的是下一年（12 月寫 `@due(1/10)`）。
+///   - 還要十個月以上才到 → 指的是上一年（1 月的日記裡、去年 12 月留下來的 `@due(12/28)`）。
+/// 編輯器的徽章（editor.html 的 `parseDateArg`）是同一套規則，要改就兩邊一起改。
+nonisolated struct MarkerDate {
+    static let monthsPastUntilNextYear = 6
+    static let monthsAheadUntilLastYear = 10
+
+    /// 沒寫年份是 nil
+    let year: Int?
+    let month: Int
+    let day: Int
+
+    /// "M/d"、"M-d"、"yyyy/M/d"、"yyyy-M-d"；其他寫法是 nil。
+    init?(_ text: String) {
+        let parts = text.trimmingCharacters(in: .whitespaces)
+            .components(separatedBy: CharacterSet(charactersIn: "-/"))
+        let numbers = parts.compactMap { Int($0) }
+        guard numbers.count == parts.count else { return nil }
+        switch numbers.count {
+        case 3 where numbers[0] > 2000: (year, month, day) = (numbers[0], numbers[1], numbers[2])
+        case 2: (year, month, day) = (nil, numbers[0], numbers[1])
+        default: return nil
         }
-        // M/d 或 M-d → 當年
-        if full.count == 2, let m = Int(full[0]), let d = Int(full[1]) {
-            let year = calendar.component(.year, from: .now)
-            return calendar.date(from: DateComponents(year: year, month: m, day: d))
-        }
-        return nil
+    }
+
+    func date(in year: Int, calendar: Calendar) -> Date? {
+        calendar.date(from: DateComponents(year: year, month: month, day: day))
+    }
+
+    func resolved(writtenOn: Date, calendar: Calendar) -> Date? {
+        if let year { return date(in: year, calendar: calendar) }
+        let written = calendar.startOfDay(for: writtenOn)
+        let writtenYear = calendar.component(.year, from: written)
+        guard let sameYear = date(in: writtenYear, calendar: calendar),
+              let longPast = calendar.date(byAdding: .month, value: -Self.monthsPastUntilNextYear, to: written),
+              let farAhead = calendar.date(byAdding: .month, value: Self.monthsAheadUntilLastYear, to: written)
+        else { return nil }
+        if sameYear < longPast { return date(in: writtenYear + 1, calendar: calendar) }
+        if sameYear > farAhead { return date(in: writtenYear - 1, calendar: calendar) }
+        return sameYear
+    }
+
+    /// 開始日跟著到期日走：`@from(12/20) @due(1/10)` 的 12/20 是到期日之前最近的那一個。
+    func resolved(notAfter end: Date, calendar: Calendar) -> Date? {
+        if let year { return date(in: year, calendar: calendar) }
+        let endYear = calendar.component(.year, from: end)
+        guard let sameYear = date(in: endYear, calendar: calendar) else { return nil }
+        return sameYear <= end ? sameYear : date(in: endYear - 1, calendar: calendar)
     }
 }

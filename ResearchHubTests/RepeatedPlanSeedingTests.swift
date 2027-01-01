@@ -74,13 +74,13 @@ final class RepeatedPlanSeedingTests: XCTestCase {
         try encoder.encode(Payload(events: [weeklyPlan("古電 2/3", first: -14, 10)]))
             .write(to: hub.appendingPathComponent("events.json"))
 
-        LibraryScan.seedTodos(for: day(0), generalTexts: [], notes: nil, journal: journal)
-        LibraryScan.seedTodos(for: day(0), generalTexts: [], notes: nil, journal: journal)
+        LibraryScan.seedTodos(for: day(0), generals: [], notes: nil, journal: journal)
+        LibraryScan.seedTodos(for: day(0), generals: [], notes: nil, journal: journal)
         let url = try XCTUnwrap(LibraryScan.journalURL(for: day(0), journal: journal))
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "- [ ] 10:00–12:00 古電 2/3 @est(2h)\n\n---\n")
 
         // 過去的日子（上週那一次）不補
-        LibraryScan.seedTodos(for: day(-7), generalTexts: [], notes: nil, journal: journal)
+        LibraryScan.seedTodos(for: day(-7), generals: [], notes: nil, journal: journal)
         let past = try XCTUnwrap(LibraryScan.journalURL(for: day(-7), journal: journal))
         XCTAssertFalse(FileManager.default.fileExists(atPath: past.path))
     }
@@ -99,12 +99,12 @@ final class RepeatedPlanSeedingTests: XCTestCase {
         let series = weeklyPlan("proposal 3/6", first: -7, 10)
         try encoder.encode(Payload(events: [series])).write(to: hub.appendingPathComponent("events.json"))
 
-        LibraryScan.seedTodos(for: day(0), generalTexts: [], notes: nil, journal: journal)
+        LibraryScan.seedTodos(for: day(0), generals: [], notes: nil, journal: journal)
         let url = try XCTUnwrap(LibraryScan.journalURL(for: day(0), journal: journal))
         XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("proposal 3/6"))
         // 使用者把那一行改成別的
         try "- [ ] 12:00–12:30 DCFT @est(2h)\n\n---\n".write(to: url, atomically: true, encoding: .utf8)
-        LibraryScan.seedTodos(for: day(0), generalTexts: [], notes: nil, journal: journal)
+        LibraryScan.seedTodos(for: day(0), generals: [], notes: nil, journal: journal)
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "- [ ] 12:00–12:30 DCFT @est(2h)\n\n---\n")
         let record = try JSONDecoder().decode([String: [String]].self,
                                               from: Data(contentsOf: hub.appendingPathComponent("plan-seeded.json")))

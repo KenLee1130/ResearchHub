@@ -213,13 +213,24 @@ public enum JournalEventSync {
 
     /// 把這個事件在日記裡對應的那一行「退回沒排時段」：拿掉行首的時間範圍，其他不動。
     /// 刪事件時用——那一行留著時段的話，下次對齊又會把事件建回來。找不到對應的行回 nil。
+    /// 同名的有好幾行時，先挑時刻也一樣的那一行。
+    public static func unscheduling(_ event: CalendarEvent, in text: String) -> String? {
+        let exact = timedLine(FileSystemStore.plannedCleanText(for: event))
+        return unscheduling(in: text) { $0 == exact } ?? unscheduling(title: event.title, in: text)
+    }
+
+    /// 只認標題的版本。
     public static func unscheduling(title: String, in text: String) -> String? {
         let wanted = title.trimmingCharacters(in: .whitespaces)
         guard !wanted.isEmpty else { return nil }
+        return unscheduling(in: text) { $0.title == wanted }
+    }
+
+    private static func unscheduling(in text: String, where matches: (TimedLine) -> Bool) -> String? {
         var lines = text.components(separatedBy: "\n")
         guard let i = lines.firstIndex(where: { raw in
             guard let body = todoBody(of: raw.trimmingCharacters(in: .whitespaces)) else { return false }
-            return timedLine(TodoMeta.parse(body).cleanText)?.title == wanted
+            return timedLine(TodoMeta.parse(body).cleanText).map(matches) ?? false
         }), let range = lines[i].range(of: #"\d{1,2}:\d{2}\s*[–\-~]\s*\d{1,2}:\d{2}\s+"#, options: .regularExpression)
         else { return nil }
         lines[i].removeSubrange(range)

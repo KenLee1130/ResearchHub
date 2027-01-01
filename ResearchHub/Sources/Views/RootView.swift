@@ -445,6 +445,7 @@ struct RootView: View {
         .background(WindowMinSizeSetter(minWidth: 700, minHeight: 560))
         .onAppear {
             eventStore.configure(rootURL: store.rootURL)
+            AppContainer.shared.planItems.configure(rootURL: store.rootURL)
             pomodoro.configure(rootURL: store.rootURL)
             AppContainer.shared.flowAwayWatcher.start(pomodoro)
             generalTodos.configure(rootURL: store.rootURL)
@@ -461,6 +462,7 @@ struct RootView: View {
         }
         .onChange(of: store.rootURL) {
             eventStore.configure(rootURL: store.rootURL)
+            AppContainer.shared.planItems.configure(rootURL: store.rootURL)
             pomodoro.configure(rootURL: store.rootURL)
             generalTodos.configure(rootURL: store.rootURL)
             AppContainer.shared.librarySync.configure(rootURL: store.rootURL)

@@ -198,7 +198,7 @@ struct PlanningSheet: View {
                         .disabled(moved.contains(item))
                         .help("搬到明天的日記")
 
-                        Text(TodoMeta.parse(item).cleanText)
+                        Text(TodoMeta.parse(item).displayText)
                             .font(.callout)
                             .strikethrough(moved.contains(item), color: .secondary)
                             .foregroundStyle(moved.contains(item) ? .tertiary : .primary)

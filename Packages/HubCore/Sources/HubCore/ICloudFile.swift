@@ -29,15 +29,26 @@ public nonisolated enum JournalLayout {
               let enumerator = FileManager.default.enumerator(
                 at: journal, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
         else { return [] }
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
+        let df = dayFormatter()
         var result: [(URL, Date)] = []
         for case let url as URL in enumerator {
             guard url.pathExtension.lowercased() == "md" else { continue }
-            guard let day = df.date(from: url.deletingPathExtension().lastPathComponent)
-            else { continue }
+            guard let day = Self.day(of: url, formatter: df) else { continue }
             result.append((url, day))
         }
         return result
+    }
+
+    /// 這個檔是哪天的日記；檔名不是 yyyy-MM-dd（一般筆記）回 nil。
+    public static func day(of url: URL) -> Date? { day(of: url, formatter: dayFormatter()) }
+
+    private static func day(of url: URL, formatter: DateFormatter) -> Date? {
+        formatter.date(from: url.deletingPathExtension().lastPathComponent)
+    }
+
+    private static func dayFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
     }
 }

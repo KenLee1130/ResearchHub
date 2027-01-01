@@ -136,7 +136,7 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(entries.map(\.amount), [60, 30, 200])
         XCTAssertEqual(entries.map { Calendar.current.component(.day, from: $0.day) }, [1, 1, 2])
 
-        let snap = LibraryScan.homeSnapshot(notes: nil, journal: journal, generalTexts: [])
+        let snap = LibraryScan.homeSnapshot(notes: nil, journal: journal, generals: [])
         XCTAssertEqual(snap.ledger.map(\.amount), [60, 30, 200])
         // 同一個檔的待辦索引也照常
         XCTAssertEqual(LibraryIndex.shared.todoLines(in: journal.appendingPathComponent("2026/10/2026-10-01.md"))?.count, 1)

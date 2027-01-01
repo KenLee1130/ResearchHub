@@ -130,7 +130,7 @@ struct HomeView: View {
                     if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) {
                         store.seedTodos(
                             for: tomorrow,
-                            generalTexts: generalStore.todos.filter { !$0.done }.map(\.text))
+                            generals: generalStore.todos.filter { !$0.done })
                     }
                     showPlanning = true
                 } label: {
@@ -511,10 +511,10 @@ struct HomeView: View {
                             if !focused, editingTodo == todo.id { commitEdit(todo) }
                         }
                 } else {
-                    let meta = TodoMeta.parse(todo.text)
+                    let meta = TodoMeta.parse(todo.text, writtenOn: todo.createdAt)
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         todoBadges(meta)
-                        Text(meta.cleanText)
+                        Text(meta.displayText)
                             .font(.callout)
                             .lineLimit(expanded ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -858,7 +858,7 @@ struct HomeView: View {
                                 VStack(alignment: .leading, spacing: 0) {
                                     HStack(spacing: 5) {
                                         todoBadges(todo.meta)
-                                        Text(todo.meta.cleanText)
+                                        Text(todo.meta.displayText)
                                             .font(.callout)
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
@@ -1352,11 +1352,11 @@ struct HomeView: View {
         generalStore.reload() // Claude 可能直接改過 .hub 的 JSON → 重讀
         let notes = store.notesURL
         let journal = store.journalURL
-        let generalTexts = generalStore.todos.filter { !$0.done }.map(\.text)
+        let generals = generalStore.todos.filter { !$0.done }
         refreshTask?.cancel()
         refreshTask = Task {
             let snap = await Task.detached(priority: .userInitiated) {
-                LibraryScan.homeSnapshot(notes: notes, journal: journal, generalTexts: generalTexts)
+                LibraryScan.homeSnapshot(notes: notes, journal: journal, generals: generals)
             }.value
             guard !Task.isCancelled else { return }
             // 沒變就不要動 @State：動了整個首頁會重畫

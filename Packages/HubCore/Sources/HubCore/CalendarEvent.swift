@@ -85,6 +85,13 @@ public struct CalendarEvent: Codable, Identifiable, Hashable, Sendable {
 
     /// 這個事件是某個規劃排出來的時段。
     public var isPlanned: Bool { planID != nil }
+
+    /// 有時間、而且在同一天裡結束（到半夜 0 點也算）。
+    public var isWithinOneDay: Bool {
+        let calendar = Calendar.current
+        guard !isAllDay, let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)) else { return false }
+        return end <= next
+    }
 }
 
 extension CalendarEvent {

@@ -11,20 +11,41 @@ struct EventEditorSheet: View {
 
     @State var draft: CalendarEvent
     let isNew: Bool
+    /// 按了儲存：日記那一行跟著改，「內容」放進它底下的折疊。收到的是表單的樣子（重複事件是打開的那一次）。
+    let saveLine: (CalendarEvent) -> Void
     /// 刪事件時把日記那一行退回「沒排時段」。日記頁會傳進來（那天開在編輯器時要改編輯器的文字）；
     /// 沒傳就由 store 直接改檔。
     var unscheduleLine: ((CalendarEvent) -> Void)? = nil
+    /// 日記頁打開時多的動作：換圖示、做完了、退回左邊的清單。沒傳就不顯示。
+    var plan: PlanControls? = nil
+
+    struct PlanControls {
+        let style: SessionStyle
+        /// 自己挑過的圖示；nil = 自動
+        let chosenIcon: PlanIcon?
+        let setIcon: (PlanIcon?) -> Void
+        let setDone: (Bool) -> Void
+        /// nil = 這一段不能退回（做完了、重複的、已經退過）
+        let returnToList: (() -> Void)?
+    }
+
+    @State private var pickedIcon: PlanIcon??
+    @State private var showIconPicker = false
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(isNew ? "新增事件" : "編輯事件")
-                .font(.headline)
-                .padding(.top, 14)
+            HStack(spacing: 8) {
+                if let plan { iconButton(plan) }
+                Text(isNew ? "新增事件" : "編輯事件").font(.headline)
+            }
+            .padding(.top, 14)
 
             Form {
                 EventFormFields(draft: $draft)
             }
             .formStyle(.grouped)
+
+            if let plan { planRow(plan) }
 
             HStack {
                 if !isNew {
@@ -59,10 +80,8 @@ struct EventEditorSheet: View {
                     if isNew {
                         eventStore.add(event)
                     } else {
-                        let old = eventStore.events.first { $0.id == event.id }
-                        let fixed = eventStore.applyingSeriesDates(event)
-                        eventStore.update(fixed)
-                        if let old { store.syncPlannedLine(from: old, to: fixed) }
+                        eventStore.update(eventStore.applyingSeriesDates(event))
+                        saveLine(event)
                     }
                     dismiss()
                 }
@@ -72,6 +91,43 @@ struct EventEditorSheet: View {
             .padding(14)
         }
         .frame(width: 440, height: 620)
+    }
+
+    // MARK: - 日記頁的動作
+
+    private func iconButton(_ plan: PlanControls) -> some View {
+        let chosen = pickedIcon ?? plan.chosenIcon
+        return Button { showIconPicker = true } label: {
+            PlanIconGlyph(icon: chosen ?? .guess(from: plan.style.name), name: plan.style.name, size: 26)
+                .frame(width: 26, height: 26)
+                .background(JournalPalette.grid.mix(with: plan.style.color, by: 0.45), in: JournalPalette.rounded(8))
+        }
+        .buttonStyle(.plain)
+        .help("換圖示")
+        .accessibilityLabel(Text("換圖示"))
+        .popover(isPresented: $showIconPicker) {
+            PlanIconPicker(name: plan.style.name, color: plan.style.color, chosen: chosen) { icon in
+                plan.setIcon(icon)
+                pickedIcon = .some(icon)
+                showIconPicker = false
+            }
+        }
+    }
+
+    /// 這兩個按了就生效並關掉視窗；照存著的那份做，表單裡改到一半的不算
+    private func planRow(_ plan: PlanControls) -> some View {
+        let isDone = plan.style.status == .done
+        return HStack {
+            Button(isDone ? "改回沒做完" : "做完了") { plan.setDone(!isDone); dismiss() }
+            if let returnToList = plan.returnToList {
+                Button("退回左邊的清單") { returnToList(); dismiss() }
+                    .help(plan.style.status == .missed
+                          ? "標成要重排；行事曆上原本的時段會留著"
+                          : "從行事曆拿掉，這件事留在「要排的事」")
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
     }
 
     private func unschedule(_ event: CalendarEvent) {

@@ -6,7 +6,7 @@ import Combine
 // MARK: - Models
 
 /// 首頁的一般待辦：還沒決定哪天做的任務。
-public struct GeneralTodo: Codable, Identifiable, Hashable {
+public struct GeneralTodo: Codable, Identifiable, Hashable, Sendable {
     public var id = UUID()
     public var text: String
     public var createdAt: Date = .now

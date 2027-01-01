@@ -228,7 +228,16 @@ public final class BlockEditorHost: NSObject, ObservableObject, WKScriptMessageH
            let keysJSON = String(data: keys, encoding: .utf8) {
             webView.evaluateJavaScript("window.setFoldedKeys(\(keysJSON))")
         }
+        // 日記是哪天寫的：@due(8/16) 沒寫年份，徽章要靠它算是哪一年
+        webView.evaluateJavaScript("window.__writtenOn = \(writtenOnJSON)")
         webView.evaluateJavaScript("window.setMarkdown(\(json)[0])")
+    }
+
+    /// `[年, 月, 日]`；不是日記（或還沒開檔）就是 null，網頁當成今天寫的。
+    private var writtenOnJSON: String {
+        guard let day = documentID.flatMap(JournalLayout.day(of:)) else { return "null" }
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: day)
+        return "[\(parts.year ?? 0), \(parts.month ?? 0), \(parts.day ?? 0)]"
     }
 
     private func encode(_ string: String) -> String? {

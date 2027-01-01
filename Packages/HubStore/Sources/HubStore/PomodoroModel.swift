@@ -173,7 +173,16 @@ public final class PomodoroModel {
 
     private var timer: Timer?
     private var hasStartedPhase = false
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    /// 測試 host 就是正式 app（同一份 UserDefaults）：測試時換成一份空的，
+    /// 免得讀到使用者正在跑的計時，或把它蓋掉。
+    private static func makeDefaults() -> UserDefaults {
+        let suite = "ResearchHubTests.pomodoro"
+        guard FileSystemStore.isRunningTests, let isolated = UserDefaults(suiteName: suite) else { return .standard }
+        isolated.removePersistentDomain(forName: suite)
+        return isolated
+    }
     /// 紀錄檔位置由筆記根目錄決定。
     private var rootURL: URL?
     /// 剛完成、等使用者補「完成內容」的那筆 session（用 id：重讀檔案後索引會變）。
@@ -196,6 +205,7 @@ public final class PomodoroModel {
         self.librarySync = librarySync
         self.readingGate = readingGate
         self.system = system
+        defaults = Self.makeDefaults()
         remaining = duration(of: .work)
         mode = Mode(rawValue: defaults.string(forKey: CountKey.mode) ?? "") ?? .classic
 
